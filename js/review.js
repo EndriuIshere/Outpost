@@ -29,16 +29,25 @@ const Review = {
   budgets: { quick: [180, 14], standard: [450, 18], deep: [1800, 24] },   // ms and depth per position
 
   // Evaluate all positions of a game. Returns { done, cancel }.
+  // The first pass finds the mistakes, the second looks at those positions again for
+  // longer: the advice given there has to rest on a line that holds up.
   start(nodes, level, onProgress) {
-    const [base, depth] = this.budgets[level] || this.budgets.standard;
+    const [base, depth] = this.budgets[level] || this.budgets.standard, close = level !== 'quick';
     const jobs = nodes.map(n => {
       const p = new C.Position(n.fen), over = p.outcome();
       if (over && /checkmate|stalemate|insufficient/.test(over.reason)) return { skip: { over: over.result, lines: [] } };
       return { fen: n.fen, opts: { time: Book.knows(n.fen) ? base * 0.5 : base, lines: 2, depth } };
     });
-    let n = 0;
-    const b = Engine.batch(jobs, i => onProgress && onProgress(++n / jobs.length, i));
-    return { cancel: b.cancel, done: b.done.then(raw => this.judge(nodes, raw)) };
+    let n = 0, b = Engine.batch(jobs, () => onProgress && onProgress(++n / jobs.length, false));
+    const done = b.done.then(raw => {
+      const first = this.judge(nodes, raw); if (!close) return first;
+      const again = new Set(), worst = first.loss.map((l, i) => [l, i]).filter(([l, i]) => i && (l >= 4 || /brilliant|great|miss/.test(first.cls[i])) && first.cls[i] !== 'book').sort((x, y) => y[0] - x[0]).slice(0, 10);
+      for (const [, i] of worst) { again.add(i - 1); again.add(i); }
+      const which = [...again].filter(i => !jobs[i].skip); if (!which.length) return first;
+      n = 0; b = Engine.batch(which.map(i => ({ fen: jobs[i].fen, opts: { time: level === 'deep' ? 3000 : 1500, lines: 2, depth: depth + 5 } })), () => onProgress && onProgress(++n / which.length, true));
+      return b.done.then(more => { which.forEach((i, k) => { if (more[k].lines.length && more[k].depth >= raw[i].depth) raw[i] = more[k]; }); return this.judge(nodes, raw); });
+    });
+    return { cancel: () => b.cancel(), done };
   },
 
   normalise(node, r) {
@@ -175,36 +184,120 @@ const Coach = {
   },
   worth(v) { v = Math.abs(v); return v >= 8 ? L('a queen', 'una donna') : v >= 5 ? L('a rook', 'una torre') : v >= 3 ? L('a piece', 'un pezzo') : v === 2 ? L('about two pawns’ worth', 'circa due pedoni') : L('a pawn', 'un pedone'); },
 
-  // What the move does on the board, as a list of short facts.
-  traits(p, m) {
-    const us = p.turn, them = us ^ 1, a = C.from(m), b = C.to(m), t = p.board[a] & 7, cap = p.board[b] & 7, out = [];
-    const early = p.full <= 12, home = us ? 7 : 0;
-    if (m & C.CASTLE) return [L('tucks the king away and brings the rook into play', 'mette al sicuro il re e porta in gioco la torre')];
-    const freed = p.swap(a, them);
+  // Pieces of side c that can be taken at a profit.
+  loose(p, c) { return Review.pieces(p, c).filter(s => (p.board[s] & 7) !== C.KING && p.swap(s, c ^ 1) >= 100); },
+  // What the move does on the board, as short facts, most telling first. `prev` is the node the move is played from.
+  facts(p, m, prev) {
+    const us = p.turn, them = us ^ 1, a = C.from(m), b = C.to(m), t = p.board[a] & 7, cap = p.board[b] & 7, out = [], at = C.sqName(b);
+    const early = p.full <= 12, home = us ? 7 : 0, add = (k, en, it) => out.push({ k, s: L(en, it) });
+    if (m & C.CASTLE) { add('castle', 'tucks the king away and brings the rook into play', 'mette al sicuro il re e porta in gioco la torre'); return out; }
+    const checked = p.inCheck(), freed = p.swap(a, them), net = cap ? p.see(m) : 0, danger = checked ? [] : this.loose(p, us).filter(s => s !== a), hunters = danger.map(s => p.cheapest(s, them));
     p.make(m);
-    const mated = p.inCheck() && !p.legal().length;
-    if (mated) { p.undo(); return [L('delivers checkmate', 'dà scacco matto')]; }
-    const hits = [];
+    if (p.inCheck() && !p.legal().length) { p.undo(); add('mate', 'delivers checkmate', 'dà scacco matto'); return out; }
+    const hits = [], safe = p.swap(b, them) < 100;
     for (const s of Review.pieces(p, them)) {
       const v = p.board[s] & 7;
       if (!this.hits(p, b, s)) continue;
       if (v === C.KING) hits.push(C.KING);
       else if (v > 1 && (C.VALUE[v] > C.VALUE[t] + 50 || p.cheapest(s, them) < 0)) hits.push(v);
     }
-    const safe = p.swap(b, them) < 100;
-    if (cap) out.push(L(`takes the ${this.names[cap]} on ${C.sqName(b)}`, `cattura ${this.the(cap)} in ${C.sqName(b)}`));
-    if (hits.length > 1 && safe) out.push(L('forks the ', 'fa una forchetta su ') + hits.sort((x, y) => y - x).slice(0, 2).map(v => this.names[v]).join(this.and));
-    else if (hits.includes(C.KING)) out.push(L('gives check', 'dà scacco'));
-    else if (hits.length && safe) out.push(L('attacks ', 'attacca ') + this.the(hits[0]));
+    if (cap) {
+      const back = prev && prev.uci && /x/.test(prev.san) && prev.uci.slice(2, 4) === at, free = p.cheapest(b, them) < 0;
+      if (back) add('back', `takes back on ${at}`, `riprende in ${at}`);
+      else if (free) add('win', `takes the undefended ${this.names[cap]} on ${at}`, `cattura ${this.the(cap)} ${cap === 4 || cap === 5 ? 'indifesa' : 'indifeso'} in ${at}`);
+      else if (net >= 100) add('win', `wins the ${this.names[cap]} on ${at}`, `vince ${this.the(cap)} in ${at}`);
+      else if (cap > 1 && net > -80) add('trade', `trades off the ${this.names[cap]} on ${at}`, `cambia ${this.the(cap)} in ${at}`);
+      else add('take', `takes the ${this.names[cap]} on ${at}`, `cattura ${this.the(cap)} in ${at}`);
+    }
+    if (hits.length > 1 && safe) { const [x, y] = hits.sort((x, y) => y - x); add('fork', x === y ? `attacks two ${this.names[x]}s at once` : `forks the ${this.names[x]} and ${this.names[y]}`, x === y ? 'attacca due pezzi insieme' : `attacca insieme ${this.the(x)} e ${this.the(y)}`); }
+    else if (hits.includes(C.KING)) add('check', 'gives check', 'dà scacco');
+    else if (hits.length && safe) add('hit', 'attacks ' + this.the(hits[0]), 'attacca ' + this.the(hits[0]));
+    // A piece that cannot move without exposing something bigger behind it.
+    if (safe && t > 2 && t < 6) pin: for (const d of t === 3 ? C.DIAG : t === 4 ? C.ORTHO : C.KING_STEPS) {
+      let front = 0;
+      for (let q = b + d; !(q & 0x88); q += d) {
+        const x = p.board[q]; if (!x) continue;
+        if (x >> 3 === us) break;
+        if (!front) { front = x & 7; if (front === 6 || front === 1) break; continue; }
+        if ((x & 7) === 6 || ((x & 7) === 5 && t !== 5 && front < 5)) { add('pin', `pins the ${this.names[front]} to the ${this.names[x & 7]}`, `inchioda ${this.the(front)} davanti ${['', '', '', '', '', 'alla donna', 'al re'][x & 7]}`); break pin; }
+        break;
+      }
+    }
+    if (!p.inCheck()) {
+      p.makeNull();
+      if (!p.inCheck()) for (const x of p.legal()) { p.make(x); const won = p.inCheck() && !p.legal().length; p.undo(); if (won) { const w = sn(p.san(x)); add('threat', `threatens ${w}`, `minaccia ${w}`); break; } }
+      p.undoNull();
+    }
+    if (!out.some(f => f.k === 'back')) danger.forEach((s, i) => { if ((p.board[s] >> 3) === us && p.swap(s, them) < 100 && !out.some(f => f.k === 'guard')) { const x = p.board[s] & 7, sq = C.sqName(s); hunters[i] === b ? add('guard', `gets rid of the piece attacking the ${this.names[x]} on ${sq}`, `elimina il pezzo che attaccava ${this.the(x)} in ${sq}`) : add('guard', `protects the ${this.names[x]} on ${sq}`, `protegge ${this.the(x)} in ${sq}`); } });
     p.undo();
-    if (freed >= 100 && t > 1 && safe) out.push(L(`moves ${this.the(t)} out of danger`, `mette al sicuro ${this.the(t)}`));
-    if (C.promo(m)) out.push(L('promotes to a ', 'promuove a ') + this.names[C.promo(m)]);
-    if (!out.length && early && (t === 2 || t === 3) && a >> 4 === home) out.push(L('develops ', 'sviluppa ') + this.the(t));
-    if (!out.length && early && t === 1 && [51, 52, 67, 68].includes(b)) out.push(L('claims space in the centre', 'guadagna spazio al centro'));
-    if (!out.length && t === 4) { let open = true; for (let r = 0; r < 8; r++) if (p.board[r * 16 + (b & 7)] === (us << 3 | 1)) open = false; if (open) out.push(L(`puts the rook on the ${'abcdefgh'[b & 7]}-file, clear of its own pawns`, `porta la torre sulla colonna ${'abcdefgh'[b & 7]}, libera da pedoni amici`)); }
-    if (!out.length && t === 6 && p.phase <= 10) out.push(L('activates the king for the endgame', 'attiva il re per il finale'));
+    if (freed >= 100 && t > 1 && t < 6 && safe && !checked) add('flee', `moves ${this.the(t)} out of danger`, `mette al sicuro ${this.the(t)}`);
+    if (C.promo(m)) add('promo', 'promotes to a ' + this.names[C.promo(m)], 'promuove a ' + this.names[C.promo(m)]);
+    if (t === 1 && !cap && this.passed(p, a, us) && p.phase <= 14) add('pass', 'pushes a passed pawn closer to queening', 'spinge un pedone passato verso la promozione');
+    if (early && (t === 2 || t === 3) && a >> 4 === home) add('develop', 'develops ' + this.the(t), 'sviluppa ' + this.the(t));
+    if (early && t === 1 && !cap && [51, 52, 67, 68].includes(b)) add('centre', 'claims space in the centre', 'guadagna spazio al centro');
+    if (!out.length && t === 4) { let open = true; for (let r = 0; r < 8; r++) if (p.board[r * 16 + (b & 7)] === (us << 3 | 1)) open = false; if (open) add('file', `puts the rook on the ${'abcdefgh'[b & 7]}-file, clear of its own pawns`, `porta la torre sulla colonna ${'abcdefgh'[b & 7]}, libera da pedoni amici`); }
+    if (!out.length && t === 6 && p.phase <= 10) add('king', 'activates the king for the endgame', 'attiva il re per il finale');
+    if (!out.length && checked) add('safe', 'gets the king out of check', 'toglie il re dallo scacco');
     return out;
   },
+  passed(p, s, us) {
+    const f = s & 7, r = s >> 4;
+    for (let q = us ? r - 1 : r + 1; q >= 0 && q < 8; q += us ? -1 : 1) for (const g of [f - 1, f, f + 1]) if (g >= 0 && g < 8 && p.board[q * 16 + g] === ((us ^ 1) << 3 | 1)) return false;
+    return true;
+  },
+  join(f, n = 2) { return this.list(f.slice(0, n).map(x => x.s)); },
+  list(a) { const z = a[a.length - 1]; return a.length < 2 ? z || '' : a.slice(0, -1).join(', ') + (IT && z[0] === 'e' ? ' ed ' : this.and) + z; },
+  // Material for the side to move that the last move of the opponent has just taken.
+  debt(before) { if (!before.parent) return 0; const p = new C.Position(before.fen); return Math.max(0, this.balance(new C.Position(before.parent.fen), p.turn) - this.balance(p, p.turn)); },
+  // What is wrong with a quiet move that loses no material.
+  fault(p, m, q, rm, after) {
+    const us = p.turn, t = p.board[C.from(m)] & 7, a = C.from(m), f = C.to(m) & 7, k = p.king[us], home = us ? 7 : 0, rsan = rm ? sn(q.san(rm)) : '';
+    const strong = rm ? this.facts(q, rm, after).filter(x => ['fork', 'hit', 'pin', 'threat', 'win'].includes(x.k)) : [];
+    if (strong.length) return L(`It allows ${rsan}, which ${strong[0].s}.`, `Permette ${rsan}, che ${strong[0].s}.`);
+    if ((p.castle >> (us * 2) & 3) && !(q.castle >> (us * 2) & 3) && !(m & C.CASTLE) && p.phase >= 14) return L('It gives up the right to castle, so the king stays in the middle.', 'Fa perdere l’arrocco e il re resta al centro.');
+    if (t === 1 && !p.board[C.to(m)] && p.phase >= 14 && k >> 4 === home && (k & 7) !== 4 && (k & 7) !== 3 && Math.abs((a & 7) - (k & 7)) <= 1) return L('It loosens the pawns in front of the king.', 'Indebolisce i pedoni davanti al re.');
+    if (p.full <= 10 && !p.board[C.to(m)] && p.swap(a, us ^ 1) < 100) {
+      if (t === 5 && a >> 4 === home) return L('The queen comes out early and can be chased around.', 'La donna esce presto e può essere inseguita.');
+      if ((t === 2 || t === 3 || t === 5) && a >> 4 !== home) return L(`It moves ${this.the(t)} again while other pieces are still at home.`, `Muove di nuovo ${this.the(t)} mentre altri pezzi sono ancora fermi.`);
+      if (t === 1 && (f < 2 || f > 5)) return L('It spends a move on the edge while the centre and the pieces are waiting.', 'Spende una mossa sul bordo mentre centro e pezzi aspettano.');
+    }
+    return '';
+  },
+  // Why the engine prefers its move: what it does, what it prevents and where the line leads.
+  // `gain` is the material its line wins, `lost` what the move played gives away.
+  reason(p, bm, eb, before, ea, played, gain, lost, close) {
+    const us = p.turn, sign = us ? -1 : 1, it = L('it ', ''), f = this.facts(p, bm, before), has = (...k) => f.some(x => k.includes(x.k));
+    if (has('mate')) return it + f[0].s;
+    if (eb.mate * sign > 0) return L(`it forces mate in ${Math.abs(eb.mate)}`, `porta al matto forzato in ${Math.abs(eb.mate)}`) + (f[0] ? L(`, because it ${f[0].s}`, `, perché ${f[0].s}`) : '');
+    const say = f.slice(0, 2).map(x => x.s), reply = ea && ea.pv && ea.pv[0]; let kept = '';
+    if (reply && lost >= 1 && !has('guard', 'flee')) {
+      const q = new C.Position(played.fen), rm = q.parse(reply), to = C.sqFrom(reply.slice(2, 4)), rs = rm ? sn(q.san(rm)) : '', mine = p.board[to] >> 3 === us ? p.board[to] : 0;
+      const quiet = !q.board[to];
+      p.make(bm); const now = p.board[to];
+      if (rm && !p.inCheck() && (mine || quiet)) {
+        if (mine && now === mine && p.swap(to, us ^ 1) < 100) kept = L(`keeps the ${this.names[mine & 7]} on ${C.sqName(to)} protected`, `lascia protetto ${this.the(mine & 7)} in ${C.sqName(to)}`);
+        else if (!p.parse(reply)) kept = L(`rules out ${rs}`, `rende impossibile ${rs}`);
+      }
+      p.undo();
+    }
+    if (kept) say.push(kept);
+    if (gain >= 1 && !has('win', 'promo')) say.push(L(`wins ${this.worth(gain)} in the end`, `alla fine guadagna ${this.worth(gain)}`));
+    if (say.length < 2) { const n = this.plan(p, bm, eb.pv); if (n) say.push(n); }
+    if (say.length < 2 && lost >= 1 && !kept) say.push(L('loses nothing', 'non perde materiale'));
+    if (!say.length && close) return L(`only by a little, ${fmtEval(eb)} against ${fmtEval(ea)}`, `ma di poco, ${fmtEval(eb)} contro ${fmtEval(ea)}`);
+    if (!say.length) say.push(L(`keeps the position at ${fmtEval(eb)}${ea ? ' instead of ' + fmtEval(ea) : ''}`, `tiene la posizione a ${fmtEval(eb)}${ea ? ' invece di ' + fmtEval(ea) : ''}`));
+    return it + this.list(say.slice(0, 3));
+  },
+  // The follow-up in the engine's line, when it has a clear point.
+  plan(p, m, pv) {
+    if (!pv || pv.length < 3 || pv[1].slice(2, 4) === pv[2].slice(2, 4)) return '';
+    p.make(m); const r = p.parse(pv[1]); if (!r) { p.undo(); return ''; }
+    const replySan = p.san(r); p.make(r);
+    const n = p.parse(pv[2]), f = n ? this.facts(p, n, { uci: pv[1], san: replySan }).filter(x => ['mate', 'castle', 'fork', 'pin', 'threat', 'hit', 'win', 'promo'].includes(x.k)) : [], san = n ? sn(p.san(n)) : '';
+    p.undo(); p.undo();
+    return !f.length ? '' : f[0].k === 'castle' ? L('prepares to castle', 'prepara l’arrocco') : L(`prepares ${san}, which ${f[0].s}`, `prepara ${san}, che ${f[0].s}`);
+  },
+  // Does the piece on `from` attack `target`?
   hits(p, from, target) {
     const t = p.board[from] & 7, d = target - from, c = p.board[from] >> 3;
     if (t === 1) return d === (c ? -17 : 17) || d === (c ? -15 : 15);
@@ -215,30 +308,41 @@ const Coach = {
     return false;
   },
 
+  // `problem` is what happened, `why` the case for the better move, `text` both together.
   explain(before, after, eb, ea, cls, opening) {
     const p = new C.Position(before.fen), m = p.parse(after.uci), sign = p.turn ? -1 : 1, san = sn(after.san);
-    const does = this.traits(p, m), act = does.length ? does.slice(0, 2).join(this.and) : '', cap1 = s => s[0].toUpperCase() + s.slice(1);
-    const best = eb.pv[0], bm = best && p.parse(best), bestSan = bm ? sn(p.san(bm)) : '', bestDoes = bm ? this.traits(p, bm) : [];
-    const say = [], bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(cls);
-    if (/#$/.test(san)) return { text: L('Checkmate. Game over.', 'Scacco matto. Partita finita.'), best: null };
+    const act = this.join(this.facts(p, m, before)), cap1 = s => s[0].toUpperCase() + s.slice(1);
+    const best = eb.pv[0], bm = best && best !== after.uci && p.parse(best), bestSan = bm ? sn(p.san(bm)) : '';
+    const say = [], bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(cls), side = c => L(c ? 'Black' : 'White', c ? 'il Nero' : 'il Bianco');
+    const gain = bm ? this.swing(before.fen, eb.pv) - this.debt(before) : 0; let why = '', lost = 0;
+    if (/#$/.test(san)) return { text: L('Checkmate. Game over.', 'Scacco matto. Partita finita.'), problem: '', why: '', best: null };
     if (cls === 'book') say.push(opening ? L('Theory: ', 'Teoria: ') + opName(opening.name) + '.' : L('Still following known theory.', 'Siamo ancora nella teoria conosciuta.'), act ? cap1(L('it ', '') + act + '.') : '');
     else if (cls === 'forced') say.push(L('There was no other legal move.', 'Non c’erano altre mosse legali.'));
     else if (cls === 'brilliant') { say.push(L(`${san} offers material on purpose.`, `${san} offre materiale di proposito.`), ea.mate * sign > 0 ? L(`The sacrifice forces mate in ${Math.abs(ea.mate)}.`, `Il sacrificio porta al matto in ${Math.abs(ea.mate)}.`) : L('The sacrifice holds up against every reply the engine checked.', 'Il sacrificio regge contro tutte le risposte controllate dal motore.')); }
     else if (cls === 'great') { const alt = eb.alt && p.parse(eb.alt.pv[0]); say.push(L(`The one move that works${act ? ': it ' + act : ''}.`, `L’unica mossa che funziona${act ? ': ' + act : ''}.`), alt ? L(`Next best was ${p.san(alt)}, at ${fmtEval(eb.alt)}.`, `La seconda scelta era ${sn(p.san(alt))}, a ${fmtEval(eb.alt)}.`) : ''); }
-    else if (!bad) say.push(act ? `${san} ${act}.` : cls === 'best' ? L('The engine would play the same.', 'Il motore giocherebbe la stessa mossa.') : L('A sensible move that keeps the position steady.', 'Una mossa sensata che mantiene la posizione stabile.'));
-    else {
+    else if (!bad) {
+      const plan = act ? '' : this.plan(p, m, best === after.uci ? eb.pv : [after.uci, ...(ea.pv || [])]);
+      say.push(act || plan ? `${san} ${act || plan}.` : cls === 'best' ? L('The engine would play the same.', 'Il motore giocherebbe la stessa mossa.') : L('A sensible move that keeps the position steady.', 'Una mossa sensata che mantiene la posizione stabile.'));
+    } else {
       const reply = ea.pv && ea.pv[0], q = new C.Position(after.fen), rm = reply && q.parse(reply), rsan = rm ? sn(q.san(rm)) : '';
-      const lost = ea.pv ? this.swing(after.fen, ea.pv) : 0, bestGain = this.swing(before.fen, eb.pv);
+      // Compare the two lines from the same starting point, so that an even trade never counts as a loss.
+      const taken = m & C.EP ? 1 : [0, 1, 3, 3, 5, 9, 0][p.board[C.to(m)] & 7], theirs = ea.pv ? this.swing(after.fen, ea.pv) : 0, ours = this.swing(before.fen, eb.pv), cost = ours - (taken - theirs);
+      lost = cost >= 1 && theirs >= 1 ? Math.min(cost, theirs) : 0; const passed = cost >= 1 ? Math.min(cost, ours) : 0;
+      const pct = e => Math.round(sign > 0 ? winPct(e.cp) : 100 - winPct(e.cp)) + '%', drop = L(`Winning chances drop from ${pct(eb)} to ${pct(ea)}.`, `Le probabilità di vittoria scendono dal ${pct(eb)} al ${pct(ea)}.`);
       if (ea.over === '1/2-1/2') say.push(L('This ends the game in a draw from a better position.', 'La partita finisce patta da una posizione migliore.'));
       else if (ea.mate * sign < 0 && !(eb.mate * sign < 0)) say.push(L(`This allows mate in ${Math.abs(ea.mate)}, starting with ${rsan}.`, `Permette il matto in ${Math.abs(ea.mate)}, a partire da ${rsan}.`));
-      else if (eb.mate * sign > 0 && !(ea.mate * sign > 0)) say.push(L(`There was mate in ${Math.abs(eb.mate)} here.`, `Qui c’era il matto in ${Math.abs(eb.mate)}.`));
+      else if (eb.mate * sign > 0 && !(ea.mate * sign > 0)) say.push(L('This lets a forced mate slip.', 'Così sfuma un matto forzato.'));
       else if (lost >= 1 && rm) {
-        const on = q.board[C.to(rm)] & 7;
-        say.push(on ? L(`${rsan} takes the ${this.names[on]}, and the line wins ${this.worth(lost)}.`, `${rsan} cattura ${this.the(on)} e la variante guadagna ${this.worth(lost)}.`) : L(`After ${rsan} the line wins ${this.worth(lost)} for ${p.turn ? 'White' : 'Black'}.`, `Dopo ${rsan} il ${p.turn ? 'Bianco' : 'Nero'} guadagna ${this.worth(lost)}.`));
-      } else if (bestGain >= 1) say.push(L(`This passes up ${this.worth(bestGain)}.`, `Così si rinuncia a guadagnare ${this.worth(bestGain)}.`));
-      else say.push(L('Winning chances drop from ', 'Le probabilità di vittoria scendono dal ') + `${Math.round(sign > 0 ? winPct(eb.cp) : 100 - winPct(eb.cp))}% ${L('to', 'al')} ${Math.round(sign > 0 ? winPct(ea.cp) : 100 - winPct(ea.cp))}%.`);
-      if (bestSan && best !== after.uci) say.push(L(`${bestSan} was better`, `Era meglio ${bestSan}`) + `${bestDoes.length ? L(': it ', ': ') + bestDoes.slice(0, 2).join(this.and) : ''}.`);
+        const on = q.board[C.to(rm)] & 7, f = this.facts(q, rm, null).filter(x => ['fork', 'pin', 'threat', 'hit', 'check'].includes(x.k)), who = side(q.turn);
+        say.push(on ? L(`${rsan} takes the ${this.names[on]}, and ${who} wins ${this.worth(lost)}.`, `${rsan} cattura ${this.the(on)} e ${who} guadagna ${this.worth(lost)}.`)
+          : L(`After ${rsan}${f[0] ? ', which ' + f[0].s + ',' : ''} ${who} wins ${this.worth(lost)}.`, `Dopo ${rsan}${f[0] ? ', che ' + f[0].s + ',' : ''} ${who} guadagna ${this.worth(lost)}.`));
+      } else if (passed >= 1 && gain < 1) say.push(L('It does not win the material back.', 'Non recupera il materiale perso.'));
+      else if (passed >= 1) say.push(L(`This passes up ${this.worth(Math.min(passed, gain))}.`, `Così si rinuncia a guadagnare ${this.worth(Math.min(passed, gain))}.`));
+      else say.push(this.fault(p, m, q, rm, after) || drop);
     }
-    return { text: say.filter(Boolean).join(' '), best: best && best !== after.uci && cls !== 'book' ? { uci: best, san: bestSan, line: this.sans(before.fen, eb.pv, 6) } : null };
+    const problem = say.filter(Boolean).join(' ');
+    if (bm && (bad || cls === 'good')) why = this.reason(p, bm, eb, before, ea, after, gain, lost, !bad) + '.';
+    const lead = why ? (bad ? L(`${bestSan} was better: `, `Era meglio ${bestSan}: `) : L(`${bestSan} was more precise: `, `Più precisa ${bestSan}: `)) + why : '';
+    return { text: [problem, lead].filter(Boolean).join(' '), problem, why, lead, best: bm && cls !== 'book' ? { uci: best, san: bestSan, line: this.sans(before.fen, eb.pv, 6) } : null };
   },
 };

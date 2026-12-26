@@ -12,12 +12,14 @@ function pageReview(root, params, id) {
   const live = new LiveAnalysis(r => { if (view.fen !== r.fen || mainIndex(view) >= 0) return; const l = r.lines[0]; if (!l) return; bar.set(l, board.flipped); if (offline) fill(offline, h('b', fmtEval(l)), ' ', Coach.sans(r.fen, l.pv, 6)); });
   let offline = null;
   const mainIndex = n => nodes.indexOf(n);
-  const list = new MoveList({ onpick: show, cls: n => { const i = mainIndex(n); return rv && i > 0 ? rv.cls[i] : null; } });
+  // On a phone, bring the comment and the board back into view.
+  const top = () => { if (innerWidth <= 760 && scrollY) scrollTo(0, 0); };
+  const list = new MoveList({ onpick: n => { show(n); top(); }, cls: n => { const i = mainIndex(n); return rv && i > 0 ? rv.cls[i] : null; } });
   const strips = { w: h('div.strip'), b: h('div.strip') };
   const strip = c => fill(strips[c], h('span.avatar.you', { class: 'side-' + c }, tr(c === 'w' ? g.white : g.black)[0]), h('div', h('strong', tr(c === 'w' ? g.white : g.black), ' ', h('small', (c === 'w' ? g.whiteElo : g.blackElo) || '')), captured(view.fen, c)), rv && rv.acc[c] != null ? h('b.accbox', { title: 'Accuracy' }, nf(rv.acc[c])) : null);
 
   function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar, under: navButtons(go, iconButton('flip', 'Flip board', () => { board.flip(); layout(); show(view); })) })); }
-  const go = to => { if (retry) return; const n = to === 'last' ? nodes[nodes.length - 1] : stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); } };
+  const go = to => { if (retry) return; const n = to === 'last' ? nodes[nodes.length - 1] : stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); top(); } };
 
   // how: 'auto' while the bird plays the game by itself, 'demo' while it shows a better line
   function show(n, how) {
@@ -46,7 +48,7 @@ function pageReview(root, params, id) {
   function begin(level) {
     const pct = h('i'), label = h('p', 'Starting the engine…');
     fill(side, h('div.working', h('h2', 'Reviewing your game'), h('div.progress', { role: 'progressbar', 'aria-label': 'Review progress' }, pct), label, button('Cancel', () => { job.cancel(); intro(); })));
-    job = Review.start(nodes, level, (p, i) => { pct.style.transform = `scaleX(${p})`; label.textContent = L(`${Math.round(p * (nodes.length - 1))} of ${plural(nodes.length - 1, 'position')} checked`, `${Math.round(p * (nodes.length - 1))} di ${plural(nodes.length - 1, 'position')} controllate`); });
+    job = Review.start(nodes, level, (p, again) => { pct.style.transform = `scaleX(${again ? .75 + p / 4 : p * (level === 'quick' ? 1 : .75)})`; label.textContent = again ? L('Taking a closer look at the key moments…', 'Riguardo più a fondo i momenti decisivi…') : L(`${Math.round(p * (nodes.length - 1))} of ${plural(nodes.length - 1, 'position')} checked`, `${Math.round(p * (nodes.length - 1))} di ${plural(nodes.length - 1, 'position')} controllate`); });
     job.done.then(r => { if (dead) return; rv = r; rv.level = level; rv.engine = Engine.name; g.review = rv; Games.save(g); Sound.play('good'); ready(); }, e => { if (!dead && e.message !== 'cancelled') { intro(); toast(L('Review failed: ', 'Analisi non riuscita: ') + e.message); } });
   }
   function intro() {
@@ -71,10 +73,10 @@ function pageReview(root, params, id) {
   }
   // The main-line move that "Next" leads to, also from inside a side line.
   function stepOn() { let i = demo ? demo.i : -1, n = view; if (i < 0) { while (mainIndex(n) < 0) n = n.parent; i = mainIndex(n); } return nodes[i + 1]; }
-  const forward = () => { const n = stepOn(); if (n) { Sound.forMove(n.san); show(n); } };
+  const forward = () => { const n = stepOn(); if (n) { Sound.forMove(n.san); show(n); top(); } };
   // The comment before this one: from a side line or a shown line, that is the move of the game it started from.
   function stepBack() { if (demo) return nodes[demo.i]; let n = view; while (mainIndex(n) < 0) n = n.parent; return n === view ? nodes[mainIndex(n) - 1] : n; }
-  function back() { const n = stepBack(); if (n) show(n); }
+  function back() { const n = stepBack(); if (n) { show(n); top(); } }
   function controls() {
     const prev = iconButton('prev', L('Previous comment', 'Commento precedente'), back); prev.classList.add('back'); prev.disabled = !stepBack();
     return stepOn() ? [iconButton(auto ? 'pause' : 'run', auto ? L('Pause', 'Pausa') : L('Play the game with comments', 'Riproduci la partita con i commenti'), () => auto ? (halt(), guide.acts.replaceChildren(...controls())) : play()), prev, button('Next', forward, 'primary')]
@@ -83,7 +85,7 @@ function pageReview(root, params, id) {
   function halt() { if (auto) { clearTimeout(auto); auto = null; } }
   // Plays on by itself, waiting long enough to read each remark.
   function play() {
-    halt();
+    halt(); top();
     const next = () => { const n = stepOn(); if (dead || !n || document.hidden) { auto = null; return card(); } Sound.forMove(n.san); auto = -1; show(n, 'auto'); wait(); };
     const wait = () => { if (stepOn()) auto = setTimeout(next, rv.cls[mainIndex(view)] === 'book' ? 1900 : clamp(1100 + guide.bubble.textContent.length * 42, 1800, 8000)); else { auto = null; card(); } };
     if (mainIndex(view) > 0 || demo) { auto = -1; next(); } else { auto = setTimeout(next, 900); card(); }
@@ -92,7 +94,7 @@ function pageReview(root, params, id) {
     const i = mainIndex(view), acts = controls(); offline = null;
     if (demo) {
       const moves = Coach.sans(demo.from.fen, demo.pv, demo.k).replace(/(\d\.+) /g, '$1\u00a0').split(' '), last = moves.pop();
-      return guide.say({ icon: 'best', title: L(`${demo.san} was better`, `Era meglio ${sn(demo.san)}`), text: [moves.join(' ') + ' ', h('b', last), ' ', demo.k >= demo.pv.length ? h('button.link', { onclick: () => show(nodes[demo.i]) }, 'Back to the game') : null], acts });
+      return guide.say({ icon: 'best', title: L(`${demo.san} was better`, `Era meglio ${sn(demo.san)}`), text: [moves.join(' ') + ' ', h('b', last), ' ', demo.k >= demo.pv.length ? h('button.link', { onclick: () => show(nodes[demo.i]) }, 'Back to the game') : null], more: demo.why ? demo.why[0].toUpperCase() + demo.why.slice(1) : null, acts });
     }
     if (i === 0) return guide.say({ title: guide.hello, text: L('Press Next, or the play button and I will do the talking. Try your own ideas on the board whenever you like.', 'Premi Avanti, oppure il tasto play e commento io mossa per mossa. Quando vuoi, prova le tue idee sulla scacchiera.'), acts });
     if (i < 0) { offline = h('span', 'Thinking…'); return guide.say({ title: L('Your idea: ', 'La tua idea: ') + sn(view.san), text: [offline, ' ', h('button.link', { onclick: () => { let n = view; while (mainIndex(n) < 0) n = n.parent; show(n); } }, 'Back to the game')], acts }); }
@@ -101,13 +103,14 @@ function pageReview(root, params, id) {
     const same = c === 'best' && quips[i] && /engine would play|motore giocherebbe/.test(x.text);
     guide.say({
       icon: c, score: fmtEval(rv.evals[i]), acts, title: mate ? L(`${view.san} is checkmate!`, `${sn(view.san)} è scacco matto!`) : `${sn(view.san)} ${HEADLINES[c]}`,
-      text: [mate ? L('And that is the game.', 'E la partita finisce qui.') : [quips[i] && quips[i].length + x.text.length < 145 ? quips[i] : '', same ? '' : x.text].filter(Boolean).join(' '), ' ', x.best && (bad || c === 'good') ? h('button.link', { onclick: () => showBest(i) }, 'Show me') : null],
+      text: mate ? L('And that is the game.', 'E la partita finisce qui.') : [quips[i] && quips[i].length + x.text.length < 145 ? quips[i] : '', same ? '' : x.problem].filter(Boolean).join(' '),
+      more: x.why ? [h('b', bad ? L(`${x.best.san} was better`, `Era meglio ${x.best.san}`) : L(`${x.best.san} was more precise`, `Più precisa ${x.best.san}`)), ': ' + x.why + ' ', h('button.link', { onclick: () => showBest(i, x.why) }, 'Show me')] : null,
       mood: mate && foe ? 'sad' : mate || c === 'brilliant' || c === 'great' ? 'wow' : bad ? (foe ? 'happy' : 'sad') : c === 'best' || c === 'strong' ? 'happy' : 'calm',
     });
   }
-  function showBest(i) {
-    const from = nodes[i - 1], pv = rv.evals[i - 1].pv.slice(0, 6), p = new C.Position(from.fen), mine = demo = { i, from, pv, k: 0, san: p.san(p.parse(pv[0])) };
-    let n = from; halt(); board.set(from.fen, { last: from.uci || null });
+  function showBest(i, why) {
+    const from = nodes[i - 1], pv = rv.evals[i - 1].pv.slice(0, 6), p = new C.Position(from.fen), mine = demo = { i, from, pv, why, k: 0, san: p.san(p.parse(pv[0])) };
+    let n = from; halt(); top(); board.set(from.fen, { last: from.uci || null });
     const next = () => {
       if (dead || demo !== mine || mine.k >= pv.length) return;
       const m = tree.add(n, pv[mine.k]); if (!m) return; mine.k++; n = m;

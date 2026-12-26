@@ -69,8 +69,8 @@ class Guide {
       return n < pool.length ? pool[n] : BAD.includes(c) || n % 3 === 0 ? pool[n % pool.length] || '' : '';
     });
   }
-  say({ icon: k, title, score, text, mood = 'calm', acts = [] }) {
-    fill(this.bubble, h('h3', k ? h('span', { svg: classIcon(k) }) : null, h('span', title), score ? h('b', score) : null), h('p', text));
+  say({ icon: k, title, score, text, more, mood = 'calm', acts = [] }) {
+    fill(this.bubble, h('h3', k ? h('span', { svg: classIcon(k) }) : null, h('span', title), score ? h('b', score) : null), h('p', text), more ? h('p.why', more) : null);
     this.bubble.scrollTop = 0; fill(this.acts, acts); this.react(mood);
   }
   react(mood) {

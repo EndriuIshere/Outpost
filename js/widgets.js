@@ -4,9 +4,9 @@ class EvalBar {
   constructor() { this.fill = h('i'); this.txt = h('b'); this.el = h('div.evalbar', { role: 'img', 'aria-label': 'Evaluation' }, this.fill, this.txt); }
   set(e, flipped) {
     this.el.classList.toggle('flipped', !!flipped);
-    if (!e) { this.fill.style.transform = 'scaleY(.5)'; this.txt.textContent = ''; return; }
+    if (!e) { this.fill.style.transform = 'scaleY(.5)'; this.fill.style.setProperty('--p', .5); this.txt.textContent = ''; return; }
     const w = e.over ? (e.cp > 0 ? 100 : e.cp < 0 ? 0 : 50) : e.mate ? (e.mate > 0 ? 100 : 0) : winPct(e.cp);
-    this.fill.style.transform = `scaleY(${clamp(w, 3, 97) / 100})`;
+    this.fill.style.transform = `scaleY(${clamp(w, 3, 97) / 100})`; this.fill.style.setProperty('--p', clamp(w, 3, 97) / 100);   // lies flat on phones
     this.txt.textContent = fmtEval(e).replace(/^[+−]/, ''); this.txt.className = w >= 50 ? 'w' : 'b';
     this.el.setAttribute('aria-label', L('Evaluation ', 'Valutazione ') + fmtEval(e));
   }

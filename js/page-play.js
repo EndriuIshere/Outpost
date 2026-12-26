@@ -106,7 +106,7 @@ function playGame(root, g) {
   }
   async function comment(before, after) {
     try {
-      const opts = { time: 350, lines: 2, depth: 14 };
+      const opts = { time: 550, lines: 2, depth: 17 };
       const a = Review.normalise(before, await coach.run('analyse', before.fen, [], opts)), b = Review.normalise(after, await coach.run('analyse', after.fen, [], opts));
       if (dead) return;
       const j = Review.move(before, after, a, b, 0), x = Coach.explain(before, after, a, b, j.cls, Book.classify(tree.path(after)));
@@ -117,7 +117,7 @@ function playGame(root, g) {
 
   function finish(end) {
     if (over) return;
-    over = end; clearInterval(timer); runner.stop(); board.pre = null; Store.set('current', null); Sound.play('end');
+    over = end; clearInterval(timer); const box = mid.parentNode; if (box) box.classList.remove('coached'); runner.stop(); board.pre = null; Store.set('current', null); Sound.play('end');
     const p = Profile.get(), score = end.result === '1/2-1/2' ? .5 : (end.result === '1-0') === (me === 'w') ? 1 : 0, o = Book.classify(tree.path(head));
     const whiteBot = bot && me === 'b';
     const rec = { id: g.id, date: Date.now(), white: name('w'), black: name('b'), whiteElo: bot ? (whiteBot ? bot.elo : p.rating) : null, blackElo: bot ? (whiteBot ? p.rating : bot.elo) : null, result: end.result, reason: end.reason, start: g.start, moves: g.sans, source: g.mode, bot: g.bot, you: bot ? me : null, tc: g.tc, opening: o ? o.name : null };
@@ -161,7 +161,7 @@ function playGame(root, g) {
     if (over || (bot && turn() !== me)) return;
     if (view !== head) show(head);
     g.helped = true; const at = head;
-    if (!hintStep || hintStep.at !== at) { try { const r = await coach.run('analyse', head.fen, [], { time: 700, lines: 1, depth: 16 }); hintStep = { at, uci: r.lines[0].pv[0], n: 0 }; } catch (e) { return; } }
+    if (!hintStep || hintStep.at !== at) { try { const r = await coach.run('analyse', head.fen, [], { time: 1300, lines: 1, depth: 20 }); hintStep = { at, uci: r.lines[0].pv[0], n: 0 }; } catch (e) { return; } }
     if (head !== at || dead) return;
     if (!hintStep.n++) { board.setMarks([[hintStep.uci.slice(0, 2), 'ring']]); say('', 'Look at the marked piece. Press the hint again to see where it goes.'); setTimeout(() => board.setMarks([]), 2500); }
     else { board.setArrows([{ uci: hintStep.uci, kind: 'best' }]); const p = new C.Position(at.fen); say('', L('Try ', 'Prova ') + sn(p.san(p.parse(hintStep.uci))) + '.'); }
@@ -180,7 +180,7 @@ function playGame(root, g) {
   function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar: live ? bar : null })); if (live) bar.set(null, board.flipped); }
   add(side, [note, list.el, typeMove(t => { if (over || (bot && turn() !== me)) return false; const p = new C.Position(head.fen), m = p.parse(t); return m ? play(C.uci(m)) : false; }),
     bot ? null : toggle('Turn the board after each move', Store.get('autoflip', false), v => { Store.set('autoflip', v); if (v) { board.flip(turn() === 'b'); layout(); } }), acts]);
-  root.append(h('div.table', mid, side));
+  root.append(h('div.table' + (g.coach ? '.coached' : '') + (live ? '.barred' : ''), mid, side));
   layout(); list.render(tree); show(head); controls(); setKeys({ ...arrowKeys(go), f: () => { board.flip(); layout(); } });
   if (bot && !g.sans.length) say('bot', bot.line);
   stamp = performance.now();

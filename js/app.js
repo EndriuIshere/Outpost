@@ -26,6 +26,17 @@ function route() {
   } catch (e) { console.error(e); fill(main, h('div.empty', h('h1', 'This page did not load'), h('p', e.message), h('a.btn.primary', { href: '#/' }, 'Home'))); }
   scrollTo(0, 0);
 }
+// On phones, the height left above the bar at the bottom. The board page sizes itself by it, so that
+// board and comment fit together. The smallest value counts: browsers hide and show their own bars.
+let fitWidth = 0, fitHeight = 0;
+function measure() {
+  if (innerWidth > 760 || /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName)) return;
+  const nav = document.getElementById('nav'); if (nav.classList.contains('open')) return;
+  const v = Math.floor(nav.getBoundingClientRect().top); if (v < 200) return;
+  if (innerWidth !== fitWidth) { fitWidth = innerWidth; fitHeight = 0; }
+  if (!fitHeight || v < fitHeight) { fitHeight = v; document.documentElement.style.setProperty('--avail', v + 'px'); }
+}
+addEventListener('resize', measure);
 addEventListener('hashchange', route);
 addEventListener('pagehide', () => { if (cleanup) { cleanup(); cleanup = null; } });
 addEventListener('pageshow', e => { if (e.persisted) route(); });
@@ -41,4 +52,4 @@ add(document.getElementById('nav'), [
   h('button.lang.extra', { lang: IT ? 'en' : 'it', 'aria-label': IT ? 'Switch to English' : 'Passa all’italiano', onclick: () => setLanguage(IT ? 'en' : 'it'), svg: IT ? '<b>EN</b><span>English</span>' : '<b>IT</b><span>Italiano</span>' }),
   h('button.more', { 'aria-label': 'More pages', onclick: () => document.getElementById('nav').classList.toggle('open'), svg: icon('more') + `<span>${tr('More')}</span>` })]);
 document.querySelector('#nav .logo').removeAttribute('data-k');
-route();
+measure(); route();
