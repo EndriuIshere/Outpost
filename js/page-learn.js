@@ -15,34 +15,34 @@ function pageLearn(root, params, kind, id) {
         h('section', h('h2', 'Opening lines'), h('p', 'Pick any opening and practise it from memory.'), h('a.btn', { href: '#/openings' }, 'Choose an opening'))))));
 }
 
-function lesson(root, L) {
-  if (!L) return pageLearn(root, {});
+function lesson(root, les) {
+  if (!les) return pageLearn(root, {});
   let i = 0, todo, pos, token;
   const text = h('div.pad'), acts = h('div.row.pad'), says = h('div.says', { 'aria-live': 'polite' }), dots = h('div.steps');
   const board = new Board({ onMove: answer });
   function load() {
-    token = {}; const s = L.steps[i]; pos = new C.Position(s.fen); todo = s.play ? [{ play: s.play, text: s.text }, ...(s.then || [])] : [];
-    board.flip(pos.turn === 1); board.movable = todo.length ? (pos.turn ? 'b' : 'w') : null; board.set(s.fen, { instant: true });
-    fill(dots, L.steps.map((_, k) => h('i' + (k < i ? '.done' : k === i ? '.on' : ''))));
-    fill(text, h('h1', L.title), h('p.big', s.text)); fill(says); buttons(!s.play);
+    token = {}; const s = les.steps[i]; pos = new C.Position(s.fen); todo = s.play ? [{ play: s.play, text: s.text }, ...(s.then || [])] : [];
+    board.marks = []; board.flip(pos.turn === 1); board.movable = todo.length ? (pos.turn ? 'b' : 'w') : null; board.set(s.fen, { instant: true });
+    fill(dots, les.steps.map((_, k) => h('i' + (k < i ? '.done' : k === i ? '.on' : ''))));
+    fill(text, h('h1', les.title), h('p.big', s.text)); fill(says); buttons(!s.play);
   }
-  const buttons = ok => fill(acts, ok ? button(i < L.steps.length - 1 ? 'Next' : 'Finish lesson', next, 'primary') : [button('Hint', () => { board.setMarks([[C.uci(pos.parse(todo[0].play[0])).slice(0, 2), 'ring']]); const k = L.steps[i].hint; if (k) fill(says, h('p', k)); setTimeout(() => board.setMarks([]), 2500); }), button('Show me', () => answer(C.uci(pos.parse(todo[0].play[0]))))]);
+  const buttons = ok => fill(acts, ok ? button(i < les.steps.length - 1 ? 'Next' : 'Finish lesson', next, 'primary') : [button('Hint', () => { board.setMarks([[C.uci(pos.parse(todo[0].play[0])).slice(0, 2), 'ring']]); const k = les.steps[i].hint; if (k) fill(says, h('p', k)); setTimeout(() => board.setMarks([]), 2500); }), button('Show me', () => answer(C.uci(pos.parse(todo[0].play[0]))))]);
   function answer(u) {
     const m = pos.parse(u), san = pos.san(m), t = token;
     if (!todo[0].play.includes(san)) {
       Sound.play('bad'); fill(says, h('span.big-ci', { svg: classIcon('inaccuracy') }), h('p', L(`${san} is legal, but not what we are after. Try again.`, `${sn(san)} è legale, ma non è la mossa che cerchiamo. Riprova.`)));
       return board.set(pos.fen());
     }
-    pos.make(m); Sound.forMove(san); board.set(pos.fen(), { last: u, instant: board.instantNext }); board.instantNext = false; board.setBadge(u.slice(2, 4), 'best'); todo.shift();
+    board.marks = []; pos.make(m); Sound.forMove(san); board.set(pos.fen(), { last: u, instant: board.instantNext }); board.instantNext = false; board.setBadge(u.slice(2, 4), 'best'); todo.shift();
     if (!todo.length) { board.movable = null; Sound.play('good'); fill(says, h('span.big-ci', { svg: classIcon('best') }), h('p', 'That is it.')); return buttons(true); }
     const mov = board.movable; board.movable = null;
-    setTimeout(() => { if (t !== token) return; const r = pos.parse(todo[0].reply), ru = C.uci(r), rs = pos.san(r); pos.make(r); Sound.forMove(rs); board.movable = mov; board.set(pos.fen(), { last: ru }); fill(text, h('h1', L.title), h('p.big', todo[0].text)); }, 550);
+    setTimeout(() => { if (t !== token) return; const r = pos.parse(todo[0].reply), ru = C.uci(r), rs = pos.san(r); pos.make(r); Sound.forMove(rs); board.movable = mov; board.set(pos.fen(), { last: ru }); fill(text, h('h1', les.title), h('p.big', todo[0].text)); }, 550);
   }
   function next() {
-    if (++i < L.steps.length) return load();
-    const p = Profile.get(); Profile.update({ lessons: { ...p.lessons, [L.id]: 1 } });
-    const n = LESSONS[LESSONS.indexOf(L) + 1];
-    fill(text, h('h1', 'Lesson complete'), h('p.big', L.title)); fill(says); fill(dots, L.steps.map(() => h('i.done'))); fill(acts, n ? h('a.btn.primary', { href: '#/learn/lesson/' + n.id }, L('Next: ', 'Avanti: ') + n.title) : null, h('a.btn', { href: '#/learn' }, 'All lessons'));
+    if (++i < les.steps.length) return load();
+    const p = Profile.get(); Profile.update({ lessons: { ...p.lessons, [les.id]: 1 } });
+    const n = LESSONS[LESSONS.indexOf(les) + 1];
+    fill(text, h('h1', 'Lesson complete'), h('p.big', les.title)); fill(says); fill(dots, les.steps.map(() => h('i.done'))); fill(acts, n ? h('a.btn.primary', { href: '#/learn/lesson/' + n.id }, L('Next: ', 'Avanti: ') + n.title) : null, h('a.btn', { href: '#/learn' }, 'All lessons'));
   }
   root.append(h('div.table', h('div.stagehold', stage(board)), h('aside.panel.side', dots, text, says, acts))); load();
   return () => { token = null; };

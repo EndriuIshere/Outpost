@@ -99,7 +99,7 @@ function puzzleSession(root, o) {
     const p = Profile.get(), patch = { solved: p.solved + (ok ? 1 : 0), failed: p.failed + (ok ? 0 : 1), streak: ok ? p.streak + 1 : 0, bestStreak: Math.max(p.bestStreak, ok ? p.streak + 1 : 0) };
     if (o.rated) { patch.puzzle = Profile.elo(p.puzzle, cur.r, ok ? 1 : 0, p.solved + p.failed < 20 ? 48 : 20); patch.seen = [...p.seen, cur.id].slice(-2000); }
     if (o.daily && ok) patch.days = { ...p.days, [dayKey()]: 1 };
-    Profile.update(patch); trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') }));
+    Profile.update(patch); trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') })); trail.scrollLeft = 1e6;
     draw(o.rated ? patch.puzzle - p.puzzle : 0);
   }, onSolved: () => buttons(true) });
   function draw(d) { const p = Profile.get(); fill(info, h('h1', o.title), o.rated ? h('p.bignum', p.puzzle, d ? h('small' + (d > 0 ? '.up' : '.down'), (d > 0 ? '+' : '−') + Math.abs(d)) : null) : null, h('p.mute', [cur.r && s.over ? L(`Puzzle rated ${cur.r}`, `Difficoltà ${cur.r}`) : '', cur.from || '', p.streak > 1 ? L(`Streak ${p.streak}`, `Serie di ${p.streak}`) : ''].filter(Boolean).join(' · ')), s.over && cur.t.length ? h('div.chips', cur.t.filter(t => THEMES[t]).map(t => h('a', { href: '#/puzzles/theme?t=' + t }, THEMES[t]))) : null); }
@@ -113,7 +113,7 @@ function rush(root, kind) {
   const sorted = PUZZLES.slice().sort((a, b) => a.r - b.r), len = kind === 'survival' ? 0 : +kind * 60000;
   let score, bad, t0, timer, used, playing = false;
   const clock = h('p.bignum'), info = h('div.pad'), trail = h('div.trail'), acts = h('div.row.pad');
-  const s = new Solver({ onDone: ok => { if (!playing) return; ok ? score++ : bad++; trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') })); draw(); if (bad >= 3) return end(); setTimeout(() => playing && next(), ok ? 260 : 700); } });
+  const s = new Solver({ onDone: ok => { if (!playing) return; ok ? score++ : bad++; trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') })); trail.scrollLeft = 1e6; draw(); if (bad >= 3) return end(); setTimeout(() => playing && next(), ok ? 260 : 700); } });
   s.rush = true;
   const draw = () => fill(info, h('h1', kind === 'survival' ? 'Survival' : L(`${kind}-minute rush`, `Corsa di ${kind} minuti`)), clock, h('p', h('strong', score), L(' solved, ', ' risolti, '), plural(bad, 'mistake')));
   const show = () => { clock.textContent = len ? fmtClock(len - (performance.now() - t0)) : String(score); if (len && performance.now() - t0 > len) end(); };

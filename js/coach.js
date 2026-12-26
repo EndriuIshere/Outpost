@@ -52,8 +52,8 @@ class Guide {
   constructor() {
     this.bubble = h('div.bubble', { 'aria-live': 'polite' });
     this.bird = h('button.birdie', { title: L('Change coach', 'Cambia coach'), onclick: () => this.pick() });
-    this.name = h('span.who'); this.acts = h('div.acts');
-    this.el = h('div.guide', this.bubble, h('div.perch', this.bird, this.name, this.acts));
+    this.name = h('span.who'); this.acts = h('div.acts'); this.slot = h('div.slot', this.name);
+    this.el = h('div.guide', this.bubble, h('div.perch', this.bird, this.slot, this.acts));
     this.set(botById(Settings.coach) || botById('otis'));
   }
   set(b) { this.b = b; this.bird.innerHTML = birdSvg(b, true); this.bird.setAttribute('aria-label', b.name + '. ' + L('Change coach', 'Cambia coach')); fill(this.name, b.name); }
@@ -69,8 +69,8 @@ class Guide {
       return n < pool.length ? pool[n] : BAD.includes(c) || n % 3 === 0 ? pool[n % pool.length] || '' : '';
     });
   }
-  say({ icon: k, title, score, text, more, mood = 'calm', acts = [] }) {
-    fill(this.bubble, h('h3', k ? h('span', { svg: classIcon(k) }) : null, h('span', title), score ? h('b', score) : null), h('p', text), more ? h('p.why', more) : null);
+  say({ icon: k, title, score, track, text, more, mood = 'calm', acts = [] }) {
+    fill(this.bubble, h('h3', k ? h('span', { svg: classIcon(k) }) : null, h('span', title), track || null, score ? h('b', score) : null), h('p', text), more ? h('p.why', more) : null);
     this.bubble.scrollTop = 0; fill(this.acts, acts); this.react(mood);
   }
   react(mood) {

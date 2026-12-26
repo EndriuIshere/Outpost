@@ -5,8 +5,11 @@ function pageReview(root, params, id) {
   if (!g) return void root.append(h('div.empty', h('h1', 'Game not found'), h('p', 'It may have been deleted, or saved in another browser.'), h('a.btn.primary', { href: '#/games' }, 'All games')));
   const tree = gameTree(g), nodes = tree.main(), first = nodes[0].fen.split(' ')[1] === 'b' ? 1 : 0;
   let view = nodes[0], rv = g.review, job = null, graph, tab = 'summary', retry = null, dead = false, auto = null, demo = null, quips = [];
-  const guide = new Guide(), table = h('div.table');
-  guide.onchange = () => { script(); tab === 'summary' ? greet() : card(); };
+  const guide = new Guide(), table = h('div.table.recap');
+  // On phones this switches section from beside the bird, so the tabs need no scrolling to.
+  const section = h('select.section', { 'aria-label': L('Section', 'Sezione'), onchange: e => setTab(e.target.value) }, [['summary', 'Summary'], ['moves', 'Moves'], ['retry', L('Mistakes', 'Errori')]].map(([v, l]) => h('option', { value: v }, l)));
+  guide.slot.append(section);
+  guide.onchange = () => { script(); tab === 'summary' ? greet() : tab === 'moves' ? card() : retry && retry.again(); };
   const bar = new EvalBar(), side = h('aside.panel.side', { 'aria-label': 'Review' }), mid = h('div.stagehold');
   const board = new Board({ flipped: g.you === 'b', movable: 'both', onMove: tryMove });
   const live = new LiveAnalysis(r => { if (view.fen !== r.fen || mainIndex(view) >= 0) return; const l = r.lines[0]; if (!l) return; bar.set(l, board.flipped); if (offline) fill(offline, h('b', fmtEval(l)), ' ', Coach.sans(r.fen, l.pv, 6)); });
@@ -18,8 +21,9 @@ function pageReview(root, params, id) {
   const strips = { w: h('div.strip'), b: h('div.strip') };
   const strip = c => fill(strips[c], h('span.avatar.you', { class: 'side-' + c }, tr(c === 'w' ? g.white : g.black)[0]), h('div', h('strong', tr(c === 'w' ? g.white : g.black), ' ', h('small', (c === 'w' ? g.whiteElo : g.blackElo) || '')), captured(view.fen, c)), rv && rv.acc[c] != null ? h('b.accbox', { title: 'Accuracy' }, nf(rv.acc[c])) : null);
 
-  function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar, under: navButtons(go, iconButton('flip', 'Flip board', () => { board.flip(); layout(); show(view); })) })); }
-  const go = to => { if (retry) return; const n = to === 'last' ? nodes[nodes.length - 1] : stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); top(); } };
+  function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar, under: navButtons(go, iconButton('flip', 'Flip board', flip)) })); }
+  function flip() { board.flip(); layout(); if (!retry) show(view); }
+  const go = to => { if (retry) return retry.step(to); const n = to === 'last' ? nodes[nodes.length - 1] : stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); top(); } };
 
   // how: 'auto' while the bird plays the game by itself, 'demo' while it shows a better line
   function show(n, how) {
@@ -46,6 +50,7 @@ function pageReview(root, params, id) {
 
   /* --- running the engine --- */
   function begin(level) {
+    table.classList.remove('tour'); table.classList.add('recap');
     const pct = h('i'), label = h('p', 'Starting the engine…');
     fill(side, h('div.working', h('h2', 'Reviewing your game'), h('div.progress', { role: 'progressbar', 'aria-label': 'Review progress' }, pct), label, button('Cancel', () => { job.cancel(); intro(); })));
     job = Review.start(nodes, level, (p, again) => { pct.style.transform = `scaleX(${again ? .75 + p / 4 : p * (level === 'quick' ? 1 : .75)})`; label.textContent = again ? L('Taking a closer look at the key moments…', 'Riguardo più a fondo i momenti decisivi…') : L(`${Math.round(p * (nodes.length - 1))} of ${plural(nodes.length - 1, 'position')} checked`, `${Math.round(p * (nodes.length - 1))} di ${plural(nodes.length - 1, 'position')} controllate`); });
@@ -65,8 +70,9 @@ function pageReview(root, params, id) {
   const sideOf = i => (i - 1 + first) & 1 ? 'b' : 'w', bads = i => i && (!g.you || sideOf(i) === g.you) && BAD.includes(rv.cls[i]) && rv.evals[i - 1].pv.length;
   const script = () => { quips = guide.script(rv.cls, sideOf, g.you); };
   function setTab(t) {
-    if (t !== 'moves') { halt(); demo = null; } else if (tab !== t && innerWidth <= 760) scrollTo(0, 0);
-    tab = t; retry = null; table.classList.toggle('tour', t === 'moves');
+    board.setMarks([]);
+    if (t !== 'moves') { halt(); demo = null; } if (tab !== t) top();
+    tab = t; retry = null; table.classList.toggle('tour', t !== 'summary'); table.classList.toggle('recap', t === 'summary'); section.value = t;
     fill(tabs, [['summary', 'Summary'], ['moves', 'Moves'], ['retry', 'Retry mistakes']].map(([k, l]) => h('button', { role: 'tab', 'aria-selected': String(k === t), onclick: () => { setTab(k); } }, l)));
     if (t === 'summary') summary(); else if (t === 'moves') { graph = evalGraph(rv, i => show(nodes[i])); graph.at(Math.max(0, mainIndex(view))); fill(body, guide.el, h('div.pad', graph.el), list.el); list.render(tree); list.select(view); card(); }
     else retryTab();
@@ -147,35 +153,81 @@ function pageReview(root, params, id) {
   }
 
   /* --- retry your mistakes --- */
+  // `redo` remembers the place and how each one went: 'ok' solved, 'no' answer shown.
+  const checker = new Engine.Runner(), redo = { list: null, k: 0, marks: {} };
   function retryTab() {
-    const todo = [...nodes.keys()].filter(bads);
-    let k = 0; const runner = new Engine.Runner();
-    const box = h('div.pad'); fill(body, box);
-    const next = () => {
-      if (k >= todo.length) { retry = null; return fill(box, h('h2', todo.length ? 'All done' : 'Nothing to fix'), h('p', todo.length ? 'You went through every mistake in this game.' : 'There are no inaccuracies or mistakes to retry here.'), button('Back to summary', () => setTab('summary'), 'primary')); }
-      const i = todo[k], at = nodes[i - 1], e = rv.evals[i - 1], black = at.fen.split(' ')[1] === 'b', msg = h('p', L(`In the game: ${nodes[i].san}. Find something better.`, `In partita: ${sn(nodes[i].san)}. Trova di meglio.`));
-      view = at; graph = null; live.stop(); bar.set(null);
-      if (board.flipped !== black) { board.flip(black); layout(); }
-      const reset = () => { board.movable = black ? 'b' : 'w'; board.set(at.fen, { last: at.uci || null }); };
-      fill(box, h('h2', L(`Mistake ${k + 1} of ${todo.length}`, `Errore ${k + 1} di ${todo.length}`)), msg, h('div.row', button('Show the answer', () => { const s = Coach.explain(at, nodes[i], e, rv.evals[i], rv.cls[i]); msg.textContent = `${s.best ? s.best.line + '. ' : ''}${s.text}`; board.setArrows([{ uci: e.pv[0], kind: 'best' }]); }), button('Next', () => { k++; next(); }, 'primary')));
-      retry = { answer: async uci => {
-        const p = new C.Position(at.fen), m = p.parse(uci), san = p.san(m); p.make(m); const fen = p.fen();
-        board.movable = null; board.set(fen, { last: uci, instant: board.instantNext }); board.instantNext = false; Sound.forMove(san);
-        let good = uci === e.pv[0];
-        if (!good) { msg.textContent = L('Checking ', 'Controllo ') + sn(san) + '…'; try { const r = Review.normalise({ fen }, await runner.run('analyse', fen, [], { time: 700, lines: 1 })); good = (winPct(e.cp) - winPct(r.cp)) * (black ? -1 : 1) < 3.5; } catch (x) { return; } }
-        if (dead || !retry) return;
-        board.setBadge(uci.slice(2, 4), good ? 'best' : 'mistake'); Sound.play(good ? 'good' : 'bad');
-        msg.textContent = good ? L(`${san} is right.`, `${sn(san)} è giusta.`) : L(`${san} is not it. Try again.`, `${sn(san)} non va bene. Riprova.`);
-        if (!good) setTimeout(() => { if (retry && !dead && nodes[todo[k] - 1] === at) reset(); }, 900);
-      } };
-      reset();
+    const all = [...nodes.keys()].filter(bads), cap = t => t && t[0].toUpperCase() + t.slice(1);
+    if (!redo.list || redo.list.some(i => !all.includes(i))) { redo.list = all; redo.k = 0; redo.marks = {}; }
+    const index = h('div.keys'); graph = null; live.stop(); fill(body, guide.el, h('div.pad', index));
+    const number = i => Math.ceil((i + first) / 2) + ((i - 1 + first) & 1 ? '… ' : '. ') + sn(nodes[i].san), left = () => redo.list.filter(i => redo.marks[i] !== 'ok');
+    const marks = () => {
+      const { list, k } = redo;
+      fill(index, list.map((i, n) => h('button', { 'aria-current': n === k ? 'true' : null, onclick: () => { open(n); top(); } }, h('span', { svg: classIcon(rv.cls[i]) }), h('b', number(i)), h('span.mute', redo.marks[i] === 'ok' ? L('Solved', 'Risolto') : redo.marks[i] ? L('Answer seen', 'Risposta vista') : ''))));
+      return h('div.steps', { 'aria-hidden': 'true' }, list.map((i, n) => h('i' + (n === k ? '.on' : redo.marks[i] === 'ok' ? '.done' : redo.marks[i] ? '.seen' : ''))));
     };
-    next();
+    const back = () => { const b = iconButton('prev', L('Previous mistake', 'Errore precedente'), () => open(redo.k - 1)); b.classList.add('back'); b.disabled = !redo.k; return b; };
+
+    function finish() {
+      const list = redo.list, open2 = left(), ok = list.length - open2.length; redo.k = list.length; board.movable = null; board.setMarks([]); board.setArrows([]);
+      const say = () => guide.say({ title: list.length ? L('All done', 'Finito') : L('Nothing to fix', 'Niente da correggere'), track: marks(), mood: open2.length ? 'calm' : 'wow',
+        text: !list.length ? 'There are no inaccuracies or mistakes to retry here.' : L(`You solved ${ok} of ${list.length} yourself.`, `Ne hai risolti ${ok} su ${list.length} da solo.`),
+        more: open2.length ? h('span.pills', button(L('Retry the others', 'Riprova gli altri'), () => { redo.list = open2; redo.marks = {}; open(0); })) : null,
+        acts: [list.length ? back() : null, button('Summary', () => setTab('summary'), 'primary')].filter(Boolean) });
+      retry = { answer() {}, again: say, step: to => { if (list.length && to !== 'next') open(to === 'first' ? 0 : list.length - 1); } }; say();
+    }
+
+    function open(k) {
+      const list = redo.list; if (k >= list.length) return finish(); if (k < 0) return;
+      redo.k = k; checker.stop();
+      const i = list[k], at = nodes[i - 1], e = rv.evals[i - 1], black = at.fen.split(' ')[1] === 'b', x = Coach.explain(at, nodes[i], e, rv.evals[i], rv.cls[i]), token = {}, best = x.best ? x.best.san : '';
+      let hints = 0, over = false, last;
+      view = at; bar.set(null);
+      if (board.flipped !== black) { board.flip(black); layout(); }
+      const reset = () => { board.marks = []; board.movable = black ? 'b' : 'w'; board.set(at.fen, { last: at.uci || null }); };
+      const say = o => { last = o; guide.say({ track: marks(), acts: [back(), button(k < list.length - 1 ? 'Next' : L('Finish', 'Fine'), () => open(k + 1), 'primary')], ...o }); };
+      const pills = () => h('span.pills', button('Hint', hint), button('Show the answer', reveal));
+      const seeIt = () => h('button.link', { onclick: () => { setTab('moves'); show(nodes[i]); showBest(i, x.why); } }, 'Show me');
+      const here = () => retry && retry.token === token && !dead;
+      function hint() {
+        if (over) return; reset();
+        if (!hints++) { board.setMarks([[e.pv[0].slice(0, 2), 'ring']]); setTimeout(() => here() && board.setMarks([]), 2500); say({ ...last, text: 'Look at the marked piece. Press the hint again to see where it goes.' }); }
+        else reveal();
+      }
+      function reveal() {
+        over = true; redo.marks[i] = redo.marks[i] || 'no'; reset(); board.movable = null; board.setArrows([{ uci: e.pv[0], kind: 'best' }]); bar.set(e, board.flipped);
+        say({ icon: 'best', title: L(`${best} was the move`, `La mossa era ${best}`), text: [cap(x.why), ' ', seeIt()] });
+      }
+      async function answer(uci) {
+        if (over) return;
+        const p = new C.Position(at.fen), m = p.parse(uci), san = p.san(m); p.make(m); const node = { fen: p.fen(), san, uci, parent: at };
+        board.movable = null; board.set(node.fen, { last: uci, instant: board.instantNext }); board.instantNext = false; Sound.forMove(san);
+        let good = uci === e.pv[0], note = '';
+        if (!good) {
+          say({ title: sn(san), text: L('Checking…', 'Controllo…') });
+          try {
+            const out = p.legal().length ? await checker.run('analyse', node.fen, [], { time: 900, lines: 1 }) : { over: p.inCheck() ? 'mate' : 'stalemate', lines: [] }, q = Review.normalise(node, out);
+            good = (winPct(e.cp) - winPct(q.cp)) * (black ? -1 : 1) < 3.5;
+            const cls = Review.move(at, node, e, q, 0).cls; if (!good) note = BAD.includes(cls) ? Coach.explain(at, node, e, q, cls).problem : L('Playable, but there is better.', 'Si può giocare, ma c’è di meglio.');
+          } catch (err) { return; }
+          if (!here()) return;
+        }
+        board.setBadge(uci.slice(2, 4), good ? 'best' : 'mistake'); Sound.play(good ? 'good' : 'bad');
+        if (good) {
+          over = true; if (redo.marks[i] !== 'no') redo.marks[i] = 'ok'; bar.set(e, board.flipped);
+          return say({ icon: 'best', mood: 'happy', title: L(`${san} is right!`, `${sn(san)} è giusta!`), text: [uci === e.pv[0] ? cap(x.why) : L(`Just as good. The engine’s pick was ${best}: `, `Va bene anche questa. Il motore sceglieva ${best}: `) + x.why, ' ', seeIt()] });
+        }
+        say({ icon: 'mistake', mood: 'sad', title: L(`${san} is not it`, `${sn(san)} non va bene`), text: note + L(' Try again.', ' Riprova.'), more: pills() });
+        setTimeout(() => { if (here() && !over) reset(); }, 1100);
+      }
+      retry = { token, answer, again: () => say(last), step: to => open(to === 'prev' ? k - 1 : to === 'next' ? k + 1 : to === 'first' ? 0 : list.length - 1) };
+      reset(); say({ icon: rv.cls[i], title: L(`Mistake ${k + 1} of ${list.length}`, `Errore ${k + 1} di ${list.length}`), text: L(`In the game: ${number(i)}. Find something better.`, `In partita: ${number(i)}. Trova di meglio.`), more: pills() });
+    }
+    open(redo.k);
   }
 
-  table.append(mid, side); root.append(table); layout(); setKeys({ ...arrowKeys(go), f: () => { board.flip(); layout(); show(view); } });
+  table.append(mid, side); root.append(table); layout(); setKeys({ ...arrowKeys(go), f: flip });
   if (rv) ready(); else { show(nodes[0]); bar.set(null); 'go' in params ? begin(Settings.depth) : intro(); }
-  return () => { dead = true; halt(); if (job) job.cancel(); live.stop(); };
+  return () => { dead = true; halt(); if (job) job.cancel(); live.stop(); checker.stop(); };
 }
 
 /* ---------- analysis board ---------- */
