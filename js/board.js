@@ -30,13 +30,14 @@ class Board {
 
   // Move piece elements to match a position, reusing elements so they glide.
   set(fen, { last = null, instant = false } = {}) {
+    if (this.promoting) this.promoting();
     this.pos.load(fen); this.last = last; this.sel = -1;
     const old = this.els, now = new Map(), spare = [], need = [];
     const b = this.pos.board;
     for (let s = 0; s < 128; s++) {
       if (s & 0x88) continue;
       const el = old.get(s), k = b[s];
-      if (el && el.k === k) now.set(s, el);
+      if (el && el.k === k) { now.set(s, el); this.place(el, s); }   // it may have been dragged away
       else { if (el) spare.push([s, el]); if (k) need.push(s); }
     }
     this.layer.classList.toggle('instant', instant || !Settings.anim);
@@ -135,13 +136,12 @@ class Board {
     return true;
   }
   askPromotion(sq, go, cancel) {
-    this.promoting = true;
     const [x, y] = this.xy(sq), c = this.pos.turn ? 'b' : 'w', down = y === 0;
-    const close = () => { this.promoting = false; box.remove(); };
+    const close = () => { this.promoting = null; box.remove(); };
     const box = h('div.promo', { onpointerdown: e => { e.stopPropagation(); if (e.target === box) { close(); cancel(); } } },
       h('div', { style: { left: x * 12.5 + '%', [down ? 'top' : 'bottom']: 0 } },
         ['q', 'n', 'r', 'b'].map(p => h('button.' + c + p.toUpperCase(), { 'aria-label': { q: 'Queen', n: 'Knight', r: 'Rook', b: 'Bishop' }[p], onclick: () => { close(); go(p); } }))));
-    this.el.append(box);
+    this.promoting = close; this.el.append(box);
   }
 }
 const miniBoard = (fen, flipped, last) => { const b = new Board({ flipped, fen }); if (last) { b.last = last; b.paint(); } b.el.classList.add('mini'); return b.el; };

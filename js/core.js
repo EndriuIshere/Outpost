@@ -99,6 +99,8 @@ function ChessCore() {
           if (ch >= '1' && ch <= '8') { f += +ch; continue; }
           const p = LETTERS.indexOf(ch);
           if (p < 1 || f > 7) throw new Error('Rank ' + (8 - i) + ' is not valid.');
+          if ((p & 7) === PAWN && (i === 0 || i === 7)) throw new Error('Pawns cannot stand on the first or last rank.');
+          if ((p & 7) === KING && this.king[p >> 3] !== 255) throw new Error('Each side needs exactly one king.');
           this.put(p, (7 - i) * 16 + f); f++;
         }
         if (f !== 8) throw new Error('Rank ' + (8 - i) + ' does not add up to 8 squares.');
@@ -127,7 +129,7 @@ function ChessCore() {
     epUsable(s) {
       const pawn = this.turn ? 9 : 1, d = this.turn ? 16 : -16;
       const victim = this.turn ? 1 : 9;
-      if (this.board[s + d] !== victim) return false;
+      if (this.board[s] || this.board[s + d] !== victim) return false;
       return (!((s + d - 1) & 0x88) && this.board[s + d - 1] === pawn) ||
              (!((s + d + 1) & 0x88) && this.board[s + d + 1] === pawn);
     }

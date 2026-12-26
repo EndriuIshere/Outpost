@@ -44,7 +44,7 @@ class GameTree {
 }
 
 const splitPgn = text => text.replace(/\r/g, '').split(/\n(?=\[Event )/).map(s => s.trim()).filter(Boolean);
-function parsePgn(text) {
+function parsePgn(text, bare) {   // bare: a starting position without moves is fine
   const tags = {};
   const body = text.replace(/^\s*\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]\s*$/gm, (_, k, v) => { tags[k] = v; return ''; });
   const tree = new GameTree(tags.FEN); tree.tags = tags;
@@ -55,14 +55,14 @@ function parsePgn(text) {
     if (t[0] === '{') { const c = x[1].replace(/\[%[^\]]*\]/g, '').trim(); const k = /\[%clk (\d+):(\d+):([\d.]+)\]/.exec(x[1]); if (c) node.note = c; if (k) node.clk = (+k[1] * 3600 + +k[2] * 60 + +k[3]) * 1000; }
     else if (t === '(') { stack.push(node); node = node.parent || node; }
     else if (t === ')') node = stack.pop() || node;
-    else if (/^(;|\$|\d+\.|\*$|1-0$|0-1$|1\/2)/.test(t)) { if (/^(1-0|0-1|1\/2-1\/2)$/.test(t) && !tags.Result) tags.Result = t; }
+    else if (/^(;|\$|\d+\.|\.+$|e\.p\.$|\*$|1-0$|0-1$|1\/2)/.test(t)) { if (/^(1-0|0-1|1\/2-1\/2)$/.test(t) && !tags.Result) tags.Result = t; }
     else {
       const k = tree.add(node, t);
       if (!k) throw new Error(L(`“${t}” after move ${count} is not a legal move.`, `«${t}», dopo ${count} mosse, non è una mossa legale.`));
       node = k; if (!stack.length) count++;
     }
   }
-  if (!count) throw new Error('No moves found in that PGN.');
+  if (!count && !(bare && tags.FEN)) throw new Error('No moves found in that PGN.');
   return tree;
 }
 

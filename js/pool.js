@@ -146,7 +146,7 @@ const Engine = (() => {
       }
     };
     const stop = () => { dead = true; runners.forEach(r => r.stop()); };
-    return { done: Promise.all(runners.map(work)).then(() => { stop(); return out; }), cancel: stop };
+    return { done: Promise.all(runners.map(work)).then(() => { stop(); return out; }, e => { stop(); throw e; }), cancel: stop };
   }
   const api = { Runner, batch, load, name: 'Built-in engine' };
   return api;

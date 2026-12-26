@@ -84,7 +84,7 @@ const Review = {
     else if (/#$/.test(after.san)) cls = 'best';
     else if (loss >= 20) cls = prevLoss >= 15 && was > 65 && now > 35 ? 'miss' : 'blunder';
     else if (loss >= 10) cls = prevLoss >= 10 && was > 60 ? 'miss' : 'mistake';
-    else if (myMate && !keepsMate && Math.abs(eb.mate) <= 4) cls = 'miss';
+    else if (!isBest && myMate && !keepsMate && Math.abs(eb.mate) <= 4) cls = 'miss';
     else if (loss >= 5) cls = 'inaccuracy';
     else {
       const p = new C.Position(before.fen), m = p.parse(after.uci), alt = eb.alt ? mine(eb.alt.cp) : 0;

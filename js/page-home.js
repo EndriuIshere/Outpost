@@ -30,7 +30,7 @@ function gameRows(list, onDelete) {
     return h('div.grow',
       h('i.res.' + (draw ? 'd' : won ? 'w' : won === false ? 'l' : 'n'), draw ? '½' : won ? 'W' : won === false ? 'L' : g.result === '1-0' ? '1' : g.result === '0-1' ? '0' : '·'),
       h('div', h('strong', tr(g.white) + ' – ' + tr(g.black)), h('span.mute', [opName(g.opening), plural(Math.ceil(g.moves.length / 2), 'move'), fmtDate(g.date)].filter(Boolean).join(' · '))),
-      g.review && g.you ? h('b.acc', { title: 'Your accuracy' }, nf(g.review.acc[g.you]) + '%') : null,
+      g.review && g.you && g.review.acc[g.you] != null ? h('b.acc', { title: 'Your accuracy' }, nf(g.review.acc[g.you]) + '%') : null,
       h('a.btn.small' + (g.review ? '' : '.primary'), { href: '#/review/' + g.id }, g.review ? 'Open' : 'Review'),
       onDelete ? iconButton('trash', 'Delete game', () => onDelete(g)) : null);
   }));

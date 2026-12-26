@@ -45,6 +45,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Enter' && /^(BUTTON|A)$/.test(e.target.tagName)) return;
   const f = keys[e.key]; if (f) { e.preventDefault(); f(); }
 });
+// iPhones ignore the viewport's zoom limits, so stop pinching and double tapping here too.
+for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 applySettings();
 add(document.getElementById('nav'), [
   h('a.logo', { href: '#/', 'aria-label': 'Outpost, home', svg: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h4.500v3.500h2.500V5h4v3.500h2.500V5H25v8l-3.500 3v6l3.500 4H7l3.500-4v-6L7 13z"/></svg><span>Outpost</span>' }),
@@ -52,4 +54,7 @@ add(document.getElementById('nav'), [
   h('button.lang.extra', { lang: IT ? 'en' : 'it', 'aria-label': IT ? 'Switch to English' : 'Passa all’italiano', onclick: () => setLanguage(IT ? 'en' : 'it'), svg: IT ? '<b>EN</b><span>English</span>' : '<b>IT</b><span>Italiano</span>' }),
   h('button.more', { 'aria-label': 'More pages', onclick: () => document.getElementById('nav').classList.toggle('open'), svg: icon('more') + `<span>${tr('More')}</span>` })]);
 document.querySelector('#nav .logo').removeAttribute('data-k');
+// A link to the page already open changes nothing in the address, so draw it again (the analysis board keeps its moves).
+document.getElementById('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; document.getElementById('nav').classList.remove('open'); if (a.getAttribute('href') === (location.hash || '#/') && a.dataset.k !== 'analysis') route(); });
+addEventListener('pointerdown', e => { if (!e.target.closest('#nav')) document.getElementById('nav').classList.remove('open'); });
 measure(); route();

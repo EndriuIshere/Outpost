@@ -12,7 +12,8 @@ function pageReview(root, params, id) {
   guide.onchange = () => { script(); tab === 'summary' ? greet() : tab === 'moves' ? card() : retry && retry.again(); };
   const bar = new EvalBar(), side = h('aside.panel.side', { 'aria-label': 'Review' }), mid = h('div.stagehold');
   const board = new Board({ flipped: g.you === 'b', movable: 'both', onMove: tryMove });
-  const live = new LiveAnalysis(r => { if (view.fen !== r.fen || mainIndex(view) >= 0) return; const l = r.lines[0]; if (!l) return; bar.set(l, board.flipped); if (offline) fill(offline, h('b', fmtEval(l)), ' ', Coach.sans(r.fen, l.pv, 6)); });
+  const live = new LiveAnalysis(r => { if (view.fen !== r.fen || mainIndex(view) >= 0) return; const l = r.lines[0];
+    if (!l) { const o = board.pos.outcome(); if (o) { bar.set({ over: o.result, cp: o.result === '1-0' ? 1 : o.result === '0-1' ? -1 : 0 }, board.flipped); if (offline) fill(offline, L('Game over by ', 'Partita finita per ') + tr(o.reason) + '.'); } return; } bar.set(l, board.flipped); if (offline) fill(offline, h('b', fmtEval(l)), ' ', Coach.sans(r.fen, l.pv, 6)); });
   let offline = null;
   const mainIndex = n => nodes.indexOf(n);
   // On a phone, bring the comment and the board back into view.
@@ -22,13 +23,16 @@ function pageReview(root, params, id) {
   const strip = c => fill(strips[c], h('span.avatar.you', { class: 'side-' + c }, tr(c === 'w' ? g.white : g.black)[0]), h('div', h('strong', tr(c === 'w' ? g.white : g.black), ' ', h('small', (c === 'w' ? g.whiteElo : g.blackElo) || '')), captured(view.fen, c)), rv && rv.acc[c] != null ? h('b.accbox', { title: 'Accuracy' }, nf(rv.acc[c])) : null);
 
   function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar, under: navButtons(go, iconButton('flip', 'Flip board', flip)) })); }
-  function flip() { board.flip(); layout(); if (!retry) show(view); }
+  function flip() { board.flip(); layout(); if (retry) bar.flip(board.flipped); else show(view); }
   const go = to => { if (retry) return retry.step(to); const n = to === 'last' ? nodes[nodes.length - 1] : stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); top(); } };
 
   // how: 'auto' while the bird plays the game by itself, 'demo' while it shows a better line
   function show(n, how) {
     if (how !== 'auto') halt(); if (how !== 'demo') demo = null;
-    view = n; retry = null;
+    view = n; retry = null; draw(n);
+    if (rv) { if (n.parent && tab === 'summary') setTab('moves'); else if (tab === 'moves') card(); }
+  }
+  function draw(n) {
     const i = mainIndex(n);
     board.movable = 'both'; board.set(n.fen, { last: n.uci || null, instant: board.instantNext }); board.instantNext = false;
     strip('w'); strip('b'); list.select(n);
@@ -40,7 +44,6 @@ function pageReview(root, params, id) {
         if (b && b !== n.uci && c !== 'book' && c !== 'forced') board.setArrows([{ uci: b, kind: 'best' }]);
       }
     } else if (rv) live.look(n.fen, 1);
-    if (rv) { if (n.parent && tab === 'summary') setTab('moves'); else if (tab === 'moves') card(); }
   }
   function tryMove(uci) {
     if (retry) return retry.answer(uci);
@@ -52,10 +55,12 @@ function pageReview(root, params, id) {
   function begin(level) {
     table.classList.remove('tour'); table.classList.add('recap');
     const pct = h('i'), label = h('p', 'Starting the engine…');
-    fill(side, h('div.working', h('h2', 'Reviewing your game'), h('div.progress', { role: 'progressbar', 'aria-label': 'Review progress' }, pct), label, button('Cancel', () => { job.cancel(); intro(); })));
+    fill(side, h('div.working', h('h2', 'Reviewing your game'), h('div.progress', { role: 'progressbar', 'aria-label': 'Review progress' }, pct), label, button('Cancel', () => { job.cancel(); giveUp(); })));
     job = Review.start(nodes, level, (p, again) => { pct.style.transform = `scaleX(${again ? .75 + p / 4 : p * (level === 'quick' ? 1 : .75)})`; label.textContent = again ? L('Taking a closer look at the key moments…', 'Riguardo più a fondo i momenti decisivi…') : L(`${Math.round(p * (nodes.length - 1))} of ${plural(nodes.length - 1, 'position')} checked`, `${Math.round(p * (nodes.length - 1))} di ${plural(nodes.length - 1, 'position')} controllate`); });
-    job.done.then(r => { if (dead) return; rv = r; rv.level = level; rv.engine = Engine.name; g.review = rv; Games.save(g); Sound.play('good'); ready(); }, e => { if (!dead && e.message !== 'cancelled') { intro(); toast(L('Review failed: ', 'Analisi non riuscita: ') + e.message); } });
+    job.done.then(r => { if (dead) return; rv = r; rv.level = level; rv.engine = Engine.name; g.review = rv; Games.save(g); Sound.play('good'); ready(); }, e => { if (!dead && e.message !== 'cancelled') { giveUp(); toast(L('Review failed: ', 'Analisi non riuscita: ') + e.message); } });
   }
+  // Back to the review there was before, if any.
+  const giveUp = () => { if (g.review) { rv = g.review; ready(); } else intro(); };
   function intro() {
     let level = Settings.depth;
     fill(side, h('div.pad', h('h1', 'Review this game'), h('p', L(`The engine checks all ${plural(nodes.length - 1, 'move')}, grades each one and explains what went wrong.`, `Il motore controlla la partita (${plural(nodes.length - 1, 'move')}), valuta ogni mossa e spiega cosa è andato storto.`)),
@@ -72,6 +77,7 @@ function pageReview(root, params, id) {
   function setTab(t) {
     board.setMarks([]);
     if (t !== 'moves') { halt(); demo = null; } if (tab !== t) top();
+    if (retry && t !== 'retry') draw(view);   // the exercise may have left a move on the board
     tab = t; retry = null; table.classList.toggle('tour', t !== 'summary'); table.classList.toggle('recap', t === 'summary'); section.value = t;
     fill(tabs, [['summary', 'Summary'], ['moves', 'Moves'], ['retry', 'Retry mistakes']].map(([k, l]) => h('button', { role: 'tab', 'aria-selected': String(k === t), onclick: () => { setTab(k); } }, l)));
     if (t === 'summary') summary(); else if (t === 'moves') { graph = evalGraph(rv, i => show(nodes[i])); graph.at(Math.max(0, mainIndex(view))); fill(body, guide.el, h('div.pad', graph.el), list.el); list.render(tree); list.select(view); card(); }
@@ -208,7 +214,7 @@ function pageReview(root, params, id) {
             const out = p.legal().length ? await checker.run('analyse', node.fen, [], { time: 900, lines: 1 }) : { over: p.inCheck() ? 'mate' : 'stalemate', lines: [] }, q = Review.normalise(node, out);
             good = (winPct(e.cp) - winPct(q.cp)) * (black ? -1 : 1) < 3.5;
             const cls = Review.move(at, node, e, q, 0).cls; if (!good) note = BAD.includes(cls) ? Coach.explain(at, node, e, q, cls).problem : L('Playable, but there is better.', 'Si può giocare, ma c’è di meglio.');
-          } catch (err) { return; }
+          } catch (err) { if (here() && err.message !== 'cancelled') { reset(); say({ title: sn(san), text: L('The engine hit a problem: ', 'Il motore ha avuto un problema: ') + err.message, more: pills() }); } return; }
           if (!here()) return;
         }
         board.setBadge(uci.slice(2, 4), good ? 'best' : 'mistake'); Sound.play(good ? 'good' : 'bad');
@@ -234,7 +240,7 @@ function pageReview(root, params, id) {
 function pageAnalysis(root, params) {
   let tree = new GameTree(), view, dead = false, lines = Store.get('lines', 3), lastRes = null;
   const src = params.game && Games.find(params.game), saved = Store.get('analysis', null);
-  try { tree = src ? gameTree(src) : params.fen ? new GameTree(new C.Position(params.fen).fen()) : saved ? parsePgn(saved) : tree; } catch (e) { /* start clean */ }
+  try { tree = src ? gameTree(src) : params.fen ? new GameTree(new C.Position(params.fen).fen()) : saved ? parsePgn(saved, true) : tree; } catch (e) { /* start clean */ }
   const bar = new EvalBar(), engineBox = h('div.engine', { 'aria-live': 'off' }), name = h('p.opening'), book = h('div.bookmoves'), mid = h('div.stagehold'), side = h('aside.panel.side', { 'aria-label': 'Analysis' });
   const board = new Board({ movable: 'both', flipped: src ? src.you === 'b' : false, onMove: u => play(u) });
   const list = new MoveList({ onpick: n => show(n), empty: 'Move a piece, or load a game or position.' });
@@ -258,12 +264,12 @@ function pageAnalysis(root, params) {
   }
   const go = to => { const n = stepNode(view, to); if (n !== view) { if (to === 'next') Sound.forMove(n.san); show(n); } };
   const reload = t => { tree = t; list.render(tree); show(tree.root); keep(); };
-  function layout() { fill(mid, stage(board, { bar, under: navButtons(go, [iconButton('flip', 'Flip board', () => { board.flip(); show(view); }), iconButton('trash', 'Delete from this move on', () => { if (view.parent) { const p = tree.remove(view); list.render(tree); show(p); keep(); } })]) })); }
+  function layout() { fill(mid, stage(board, { bar, under: navButtons(go, [iconButton('flip', 'Flip board', () => { board.flip(); show(view); }), iconButton('trash', 'Delete from this move on', () => { if (view.parent) { const p = tree.remove(view); list.render(tree); show(p); keep(); } else toast(L('Go to a move first: it and the ones after it are deleted.', 'Prima vai su una mossa: verrà eliminata insieme a quelle dopo.')); })]) })); }
   function load() {
     const t = h('textarea', { id: 'load-text', rows: 9, placeholder: 'Paste a PGN or a FEN', spellcheck: 'false', 'aria-label': 'PGN or FEN' });
     dialog('Load a game or position', t, [{ label: 'Cancel' }, { label: 'Load', main: true, run: () => {
-      const v = t.value.trim(); if (!v) return false;
-      try { reload(/^[pnbrqkPNBRQK1-8/]+\s+[wb]/.test(v) ? new GameTree(new C.Position(v).fen()) : parsePgn(splitPgn(v)[0])); } catch (e) { toast(e.message); return false; }
+      const v = t.value.trim(); if (!v) { t.focus(); toast(L('Paste a game or a position first.', 'Prima incolla una partita o una posizione.')); return false; }
+      try { reload(/^[pnbrqkPNBRQK1-8/]+\s+[wb]/.test(v) ? new GameTree(new C.Position(v).fen()) : parsePgn(splitPgn(v)[0], true)); } catch (e) { toast(e.message); return false; }
     } }]);
   }
   fill(side, h('div.pad.tools', toggle('Engine', live.on, v => { live.on = v; Store.set('engineOn', v); if (!v) live.stop(); show(view); }), h('label', { for: 'nlines' }, 'Lines'), h('select', { id: 'nlines', onchange: e => { lines = +e.target.value; Store.set('lines', lines); show(view); } }, [1, 2, 3, 4, 5].map(n => h('option', { value: n, selected: n === lines }, n)))),

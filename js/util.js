@@ -37,10 +37,12 @@ const sample = a => a[Math.random() * a.length | 0];
 const Store = {
   cache: {},
   get(key, fallback) {
-    if (key in this.cache) return this.cache[key];
-    let v = null;
-    try { v = JSON.parse(localStorage.getItem('outpost.' + key)); } catch (e) { /* private mode or bad data */ }
-    return this.cache[key] = v == null ? fallback : v;
+    if (!(key in this.cache)) {
+      let v = null;
+      try { v = JSON.parse(localStorage.getItem('outpost.' + key)); } catch (e) { /* private mode or bad data */ }
+      this.cache[key] = v;
+    }
+    return this.cache[key] ?? fallback;   // the fallback is not kept: each caller has its own
   },
   set(key, v) {
     this.cache[key] = v;
@@ -48,6 +50,8 @@ const Store = {
     catch (e) { toast('Browser storage is full or blocked, so this may not be saved.'); return false; }
   },
 };
+// Another tab saved something: read it again instead of writing old data over it.
+addEventListener('storage', e => { if (!e.key) Store.cache = {}; else if (e.key.startsWith('outpost.')) delete Store.cache[e.key.slice(8)]; });
 const DEFAULTS = { theme: 'system', board: 'clay', coords: true, sound: true, dots: true, anim: 180, autoQueen: false, depth: 'standard', name: 'You', notation: 'local', coach: 'otis' };
 const Settings = new Proxy({}, {
   get: (_, k) => ({ ...DEFAULTS, ...Store.get('settings', {}) })[k],
@@ -111,7 +115,7 @@ const Sound = {
     if (!Settings.sound) return;
     try {
       this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running') this.ctx.resume();   // iPhones also report 'interrupted'
       const t = this.ctx.currentTime + 0.005;
       if (kind === 'move') this.knock(t, 230, 0.32, 0.09);
       else if (kind === 'capture') { this.knock(t, 320, 0.36, 0.07); this.knock(t + 0.055, 190, 0.34, 0.1); }

@@ -2,10 +2,10 @@
 const TIMES = [['1+0', 'Bullet'], ['2+1', 'Bullet'], ['3+0', 'Blitz'], ['3+2', 'Blitz'], ['5+0', 'Blitz'], ['10+0', 'Rapid'], ['15+10', 'Rapid'], ['30+0', 'Classical'], ['none', 'No clock']];
 
 function pagePlay(root, params) {
-  if (!params.bot && Store.get('current', null)) return playGame(root, Store.get('current'));
-  const last = Store.get('setup', { bot: 'bramble', you: 'w', tc: '10+0', coach: false, bar: false, mode: 'bot' });
-  const s = { ...last, start: '' };
+  if (!params.bot && !params.fen && Store.get('current', null)) return playGame(root, Store.get('current'));
+  const s = { bot: 'bramble', you: 'w', tc: '10+0', coach: false, bar: false, mode: 'bot', ...Store.get('setup', {}), start: '' };
   if (params.bot) { s.bot = params.bot; s.mode = 'bot'; }
+  if (!botById(s.bot)) s.bot = 'bramble';
   if (params.fen) s.start = params.fen;
   const picked = h('div.picked'), grid = h('div.flock', { role: 'radiogroup', 'aria-label': 'Opponent' });
   const drawPick = () => {
@@ -34,6 +34,7 @@ function pagePlay(root, params) {
       toggle('Coach comments on each move', s.coach, v => s.coach = v), toggle('Show evaluation bar', s.bar, v => s.bar = v),
       h('details', { open: !!s.start }, h('summary', 'Start from a position'), h('label', { for: 'start-fen' }, 'FEN'), fenIn),
       h('p.mute', 'Games with the coach, the evaluation bar, hints or takebacks do not change your rating.'),
+      Store.get('current', null) ? h('p.mute', L('You have a game in progress. Starting a new one replaces it. ', 'Hai una partita in corso. Se ne inizi una nuova, la sostituisce. '), h('a', { href: '#/play' }, 'Continue your game')) : null,
       button('Start game', go, 'primary.wide'))));
   drawPick();
 }
@@ -76,11 +77,14 @@ function playGame(root, g) {
     if (g.base && stamp && head.ply > 0) g.clocks[i] += g.inc - (performance.now() - stamp);
     stamp = performance.now();
   }
+  // With two players the board can turn to whoever is to move.
+  const orient = () => { if (!bot && Store.get('autoflip', false) && board.flipped !== (turn() === 'b')) { board.flip(); layout(); } };
   function play(uci) {
+    if (over) return false;
     const before = head, i = turn() === 'w' ? 0 : 1;
     settle();
     const n = tree.add(head, uci); if (!n) return false;
-    head = n; g.sans.push(n.san); hintStep = 0;
+    head = n; g.sans.push(n.san); hintStep = 0; board.marks = [];
     n.clk = g.clocks[i];
     Sound.forMove(n.san); announce(`${tr(name(before.fen.split(' ')[1]))} ${L('played', 'ha giocato')} ${sn(n.san)}`);
     list.render(tree); show(n); Store.set('current', g);
@@ -88,7 +92,7 @@ function playGame(root, g) {
     if (end) { finish(end); return true; }
     if (g.coach && (!bot || before.fen.split(' ')[1] === me)) comment(before, n);
     if (bot && turn() !== me) think();
-    else if (g.mode === 'local' && Store.get('autoflip', false)) board.flip(turn() === 'b');
+    else orient();
     controls(); return true;
   }
   function position() { const p = new C.Position(g.start || C.START); for (const n of tree.path(head).slice(1)) p.make(p.parse(n.uci)); return p; }
@@ -137,7 +141,7 @@ function playGame(root, g) {
       h('div.row', button('Rematch', () => again(true)), button('New opponent', () => again(false)))));
   }
   function again(same) {
-    fill(root);
+    leave(); fill(root);
     if (!same) return swapCleanup(pagePlay(root, {}));
     const n = { ...g, id: newId(), you: me === 'w' ? 'b' : 'w', clocks: [g.base, g.base], sans: [], helped: g.coach || g.bar };
     Store.set('current', n); swapCleanup(playGame(root, n));
@@ -154,20 +158,20 @@ function playGame(root, g) {
     runner.stop(); coach.stop(); g.helped = true;
     let n = bot ? (turn() === me ? 2 : 1) : 1;
     while (n-- && head.parent) { const p = head.parent; tree.remove(head); head = p; g.sans.pop(); }
-    stamp = performance.now(); fill(note); list.render(tree); show(head); controls(); Store.set('current', g);
+    stamp = performance.now(); fill(note); list.render(tree); show(head); orient(); controls(); Store.set('current', g);
     if (bot && turn() !== me) think();
   }
   async function hint() {
     if (over || (bot && turn() !== me)) return;
     if (view !== head) show(head);
     g.helped = true; const at = head;
-    if (!hintStep || hintStep.at !== at) { try { const r = await coach.run('analyse', head.fen, [], { time: 1300, lines: 1, depth: 20 }); hintStep = { at, uci: r.lines[0].pv[0], n: 0 }; } catch (e) { return; } }
-    if (head !== at || dead) return;
+    if (!hintStep || hintStep.at !== at) { say('', 'Thinking…'); try { const r = await coach.run('analyse', head.fen, [], { time: 1300, lines: 1, depth: 20 }); hintStep = { at, uci: r.lines[0].pv[0], n: 0 }; } catch (e) { return; } }
+    if (head !== at || dead || over) return;
     if (!hintStep.n++) { board.setMarks([[hintStep.uci.slice(0, 2), 'ring']]); say('', 'Look at the marked piece. Press the hint again to see where it goes.'); setTimeout(() => board.setMarks([]), 2500); }
     else { board.setArrows([{ uci: hintStep.uci, kind: 'best' }]); const p = new C.Position(at.fen); say('', L('Try ', 'Prova ') + sn(p.san(p.parse(hintStep.uci))) + '.'); }
   }
   async function offerDraw() {
-    if (!bot) return finish({ result: '1/2-1/2', reason: 'agreement' });
+    if (!bot) return void dialog(L('Agree to a draw?', 'Accettate la patta?'), h('p', L('Both players have to agree. The game ends here.', 'Dovete essere d’accordo entrambi. La partita finisce qui.')), [{ label: 'Keep playing' }, { label: L('Agree a draw', 'Patta'), main: true, run: () => finish({ result: '1/2-1/2', reason: 'agreement' }) }]);
     if (head.ply - drawAsked < 10) return say('bot', 'Ask me again in a few moves.');
     drawAsked = head.ply;
     if (head.ply < 40) return say('bot', 'Too early. Let us play a bit.');
@@ -177,15 +181,16 @@ function playGame(root, g) {
     } catch (e) { /* cancelled */ }
   }
   const mid = h('div.stagehold');
-  function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar: live ? bar : null })); if (live) bar.set(null, board.flipped); }
+  function layout() { const t = board.flipped ? 'w' : 'b', b = board.flipped ? 'b' : 'w'; fill(mid, stage(board, { top: strips[t], bottom: strips[b], bar: live ? bar : null })); if (live) bar.flip(board.flipped); }
   add(side, [note, list.el, typeMove(t => { if (over || (bot && turn() !== me)) return false; const p = new C.Position(head.fen), m = p.parse(t); return m ? play(C.uci(m)) : false; }),
-    bot ? null : toggle('Turn the board after each move', Store.get('autoflip', false), v => { Store.set('autoflip', v); if (v) { board.flip(turn() === 'b'); layout(); } }), acts]);
+    bot ? null : toggle('Turn the board after each move', Store.get('autoflip', false), v => { Store.set('autoflip', v); orient(); }), acts]);
   root.append(h('div.table' + (g.coach ? '.coached' : '') + (live ? '.barred' : ''), mid, side));
-  layout(); list.render(tree); show(head); controls(); setKeys({ ...arrowKeys(go), f: () => { board.flip(); layout(); } });
+  layout(); list.render(tree); show(head); orient(); controls(); setKeys({ ...arrowKeys(go), f: () => { board.flip(); layout(); } });
   if (bot && !g.sans.length) say('bot', bot.line);
   stamp = performance.now();
   const already = position().outcome();
   if (already) finish(already);
   else { if (g.base) { tick(); timer = setInterval(tick, 100); } if (bot && turn() !== me) think(); }
-  return () => { dead = true; clearInterval(timer); if (!over) { if (head.ply) { settle(); const i = turn() === 'w' ? 0 : 1; if (g.base) g.clocks[i] -= g.inc; } Store.set('current', g); } runner.stop(); coach.stop(); if (live) live.stop(); };
+  function leave() { dead = true; clearInterval(timer); if (!over) { if (head.ply) { settle(); const i = turn() === 'w' ? 0 : 1; if (g.base) g.clocks[i] -= g.inc; } Store.set('current', g); } runner.stop(); coach.stop(); if (live) live.stop(); }
+  return leave;
 }

@@ -2,7 +2,9 @@
 'use strict';
 class EvalBar {
   constructor() { this.fill = h('i'); this.txt = h('b'); this.el = h('div.evalbar', { role: 'img', 'aria-label': 'Evaluation' }, this.fill, this.txt); }
+  flip(flipped) { this.set(this.last, flipped); }
   set(e, flipped) {
+    this.last = e;
     this.el.classList.toggle('flipped', !!flipped);
     if (!e) { this.fill.style.transform = 'scaleY(.5)'; this.fill.style.setProperty('--p', .5); this.txt.textContent = ''; return; }
     const w = e.over ? (e.cp > 0 ? 100 : e.cp < 0 ? 0 : 50) : e.mate ? (e.mate > 0 ? 100 : 0) : winPct(e.cp);
@@ -29,7 +31,7 @@ class MoveList {
       while (k) {
         if (white(k) || first) out.append(h('small', no(k) + (white(k) ? '.' : '…')));
         out.append(this.btn(k)); first = false;
-        for (const v of k.parent.kids.slice(1)) if (v !== n && v !== k) out.append(vary(v, depth + 1));
+        if (k !== n) for (const v of k.parent.kids.slice(1)) out.append(vary(v, depth + 1));   // the caller lists the ones beside n
         k = k.kids[0];
       }
       return out;

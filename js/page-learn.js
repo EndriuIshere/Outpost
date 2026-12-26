@@ -2,7 +2,7 @@
 function pageLearn(root, params, kind, id) {
   if (kind === 'lesson') return lesson(root, LESSONS.find(l => l.id === id));
   if (kind === 'drill') return drill(root, DRILLS.find(d => d.id === id));
-  if (kind === 'line') return trainLine(root, +id, params.side || 'w');
+  if (kind === 'line') return trainLine(root, +id, params.side === 'b' ? 'b' : 'w');
   if (kind === 'vision') return vision(root);
   const p = Profile.get(), groups = [...new Set(LESSONS.map(l => l.group))];
   const tick = on => h('i.tick' + (on ? '.on' : ''), { svg: icon('check') });
@@ -26,7 +26,7 @@ function lesson(root, les) {
     fill(dots, les.steps.map((_, k) => h('i' + (k < i ? '.done' : k === i ? '.on' : ''))));
     fill(text, h('h1', les.title), h('p.big', s.text)); fill(says); buttons(!s.play);
   }
-  const buttons = ok => fill(acts, ok ? button(i < les.steps.length - 1 ? 'Next' : 'Finish lesson', next, 'primary') : [button('Hint', () => { board.setMarks([[C.uci(pos.parse(todo[0].play[0])).slice(0, 2), 'ring']]); const k = les.steps[i].hint; if (k) fill(says, h('p', k)); setTimeout(() => board.setMarks([]), 2500); }), button('Show me', () => answer(C.uci(pos.parse(todo[0].play[0]))))]);
+  const buttons = ok => fill(acts, ok ? button(i < les.steps.length - 1 ? 'Next' : 'Finish lesson', next, 'primary') : [button('Hint', () => { if (!board.movable) return; board.setMarks([[C.uci(pos.parse(todo[0].play[0])).slice(0, 2), 'ring']]); const k = les.steps[i].hint; if (k) fill(says, h('p', k)); setTimeout(() => board.setMarks([]), 2500); }), button('Show me', () => board.movable && answer(C.uci(pos.parse(todo[0].play[0]))))]);
   function answer(u) {
     const m = pos.parse(u), san = pos.san(m), t = token;
     if (!todo[0].play.includes(san)) {
@@ -35,7 +35,7 @@ function lesson(root, les) {
     }
     board.marks = []; pos.make(m); Sound.forMove(san); board.set(pos.fen(), { last: u, instant: board.instantNext }); board.instantNext = false; board.setBadge(u.slice(2, 4), 'best'); todo.shift();
     if (!todo.length) { board.movable = null; Sound.play('good'); fill(says, h('span.big-ci', { svg: classIcon('best') }), h('p', 'That is it.')); return buttons(true); }
-    const mov = board.movable; board.movable = null;
+    const mov = board.movable; board.movable = null; fill(says);
     setTimeout(() => { if (t !== token) return; const r = pos.parse(todo[0].reply), ru = C.uci(r), rs = pos.san(r); pos.make(r); Sound.forMove(rs); board.movable = mov; board.set(pos.fen(), { last: ru }); fill(text, h('h1', les.title), h('p.big', todo[0].text)); }, 550);
   }
   function next() {
@@ -50,10 +50,10 @@ function lesson(root, les) {
 
 function drill(root, d) {
   if (!d) return pageLearn(root, {});
-  const runner = new Engine.Runner(), says = h('div.says', { 'aria-live': 'polite' }), acts = h('div.row.pad'); let pos, moves, over, dead = false, count;
+  const runner = new Engine.Runner(), says = h('div.says', { 'aria-live': 'polite' }), acts = h('div.row.pad'); let pos, moves, over, dead = false, count, token;
   const board = new Board({ flipped: d.you === 'b', onMove: play });
-  const start = () => { runner.stop(); pos = new C.Position(d.fen); moves = []; over = false; count = 0; board.movable = d.you; board.set(d.fen); fill(says, h('p', d.tip)); fill(acts, button('Start again', start), button('Hint', hint)); };
-  async function hint() { if (over || (pos.turn ? 'b' : 'w') !== d.you) return; try { const r = await runner.run('analyse', d.fen, moves, { time: 900, lines: 1 }); board.setArrows([{ uci: r.lines[0].pv[0], kind: 'best' }]); } catch (e) { /* cancelled */ } }
+  const start = () => { runner.stop(); token = {}; pos = new C.Position(d.fen); moves = []; over = false; count = 0; board.movable = d.you; board.set(d.fen); fill(says, h('p', d.tip)); fill(acts, button('Start again', start), button('Hint', hint)); };
+  async function hint() { if (over || (pos.turn ? 'b' : 'w') !== d.you) return; const t = token, n = moves.length; fill(says, h('p', 'Thinking…')); try { const r = await runner.run('analyse', d.fen, moves, { time: 900, lines: 1 }); if (dead || t !== token || n !== moves.length) return; board.setArrows([{ uci: r.lines[0].pv[0], kind: 'best' }]); fill(says, h('p', L('Follow the arrow.', 'Segui la freccia.'))); } catch (e) { /* cancelled */ } }
   function step(u) { const m = pos.parse(u), san = pos.san(m); pos.make(m); moves.push(u); Sound.forMove(san); board.set(pos.fen(), { last: u, instant: board.instantNext }); board.instantNext = false; return ended(); }
   function ended() {
     const o = pos.outcome(), held = d.goal === 'draw' && count >= 30;
@@ -66,7 +66,7 @@ function drill(root, d) {
     fill(acts, button(ok ? 'Again' : 'Try again', start, ok ? null : 'primary'), ok && n ? h('a.btn.primary', { href: '#/learn/drill/' + n.id }, L('Next: ', 'Avanti: ') + n.title) : null, h('a.btn', { href: '#/learn' }, 'All drills'));
     return true;
   }
-  async function play(u) { count++; if (step(u)) return; try { const r = await runner.run('analyse', d.fen, moves, { time: 600, lines: 1 }); if (!dead && !over) setTimeout(() => !dead && !over && step(r.lines[0].pv[0]), 200); } catch (e) { /* cancelled */ } }
+  async function play(u) { const t = token; count++; fill(says, h('p', d.tip)); if (step(u)) return; try { const r = await runner.run('analyse', d.fen, moves, { time: 600, lines: 1 }); setTimeout(() => !dead && t === token && !over && step(r.lines[0].pv[0]), 200); } catch (e) { if (!dead && t === token) fill(says, h('p', L('The engine hit a problem: ', 'Il motore ha avuto un problema: ') + e.message)); } }
   root.append(h('div.table', h('div.stagehold', stage(board)), h('aside.panel.side', h('div.pad', h('h1', d.title), h('p.big', d.goal === 'win' ? 'Checkmate the engine.' : 'Hold the draw against the engine.')), says, acts))); start();
   return () => { dead = true; runner.stop(); };
 }
@@ -76,7 +76,7 @@ function trainLine(root, idx, side) {
   let i, pos, slips, token; const says = h('div.says', { 'aria-live': 'polite' }), acts = h('div.row.pad'), trail = h('div.line.pad');
   const board = new Board({ flipped: side === 'b', onMove: answer });
   const mine = () => (pos.turn ? 'b' : 'w') === side;
-  function start() { i = 0; slips = 0; token = {}; pos = new C.Position(); board.movable = side; board.set(C.START); fill(says, h('p', 'Play the line from memory.')); fill(acts, button('Show move', () => { slips++; board.setArrows([{ uci: C.uci(pos.parse(o.moves[i])), kind: 'best' }]); }), h('a.btn', { href: `#/learn/line/${idx}?side=${side === 'w' ? 'b' : 'w'}` }, L(`Play ${side === 'w' ? 'Black' : 'White'}`, `Gioca col ${side === 'w' ? 'Nero' : 'Bianco'}`))); auto(); }
+  function start() { i = 0; slips = 0; token = {}; pos = new C.Position(); trail.textContent = ''; board.movable = side; board.set(C.START); fill(says, h('p', 'Play the line from memory.')); fill(acts, button('Show move', () => { if (!mine()) return; slips++; board.setArrows([{ uci: C.uci(pos.parse(o.moves[i])), kind: 'best' }]); }), h('a.btn', { href: `#/learn/line/${idx}?side=${side === 'w' ? 'b' : 'w'}` }, L(`Play ${side === 'w' ? 'Black' : 'White'}`, `Gioca col ${side === 'w' ? 'Nero' : 'Bianco'}`))); auto(); }
   function step() { const m = pos.parse(o.moves[i++]), u = C.uci(m), san = pos.san(m); pos.make(m); Sound.forMove(san); board.set(pos.fen(), { last: u, instant: board.instantNext }); board.instantNext = false; trail.textContent = Coach.sans(C.START, o.moves.slice(0, i), 40); if (i >= o.moves.length) done(); else auto(); }
   function auto() { const t = token; if (i < o.moves.length && !mine()) setTimeout(() => t === token && step(), 450); }
   function answer(u) { if (C.uci(pos.parse(o.moves[i])) === u) { fill(says, h('p', 'Right.')); return step(); } slips++; Sound.play('bad'); board.set(pos.fen()); fill(says, h('p', 'The book plays something else here.')); }
@@ -96,7 +96,7 @@ function vision(root) {
   const draw = () => { const left = 30000 - (performance.now() - t0); fill(info, h('h1', 'Board vision'), h('p.bignum', score), h('p.mute', L(fmtClock(left) + ' left', 'Restano ' + fmtClock(left)))); if (left <= 0) end(); };
   function start() { score = 0; t0 = performance.now(); clearInterval(timer); timer = setInterval(draw, 200); pick(); draw(); fill(acts); }
   function end() { clearInterval(timer); timer = null; const p = Profile.get(), best = Math.max(p.vision, score); Profile.update({ vision: best }); big.textContent = ''; Sound.play('end'); fill(info, h('h1', L('Time', 'Tempo scaduto')), h('p.bignum', score), h('p.mute', L('Best: ', 'Record: ') + best)); ready('Go again'); }
-  const ready = l => fill(acts, button(l, start, 'primary'), button('Switch sides', () => { flipped = !flipped; board.flip(flipped); }), h('a.btn', { href: '#/learn' }, 'Back'));
+  const ready = l => fill(acts, button(l, start, 'primary'), button(flipped ? L('Side: Black', 'Lato: Nero') : L('Side: White', 'Lato: Bianco'), () => { flipped = !flipped; board.flip(flipped); ready(l); }), h('a.btn', { href: '#/learn' }, 'Back'));
   fill(info, h('h1', 'Board vision'), h('p.big', 'A square’s name appears. Click it. You have 30 seconds.')); ready('Start');
   root.append(h('div.table', h('div.stagehold', stage(board)), h('aside.panel.side', info, big, acts)));
   return () => clearInterval(timer);

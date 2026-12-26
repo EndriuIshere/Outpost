@@ -29,7 +29,7 @@ class Solver {
   load(p) {
     this.p = p; this.i = 0; this.failed = false; this.over = false; this.token = {}; this.pos = new C.Position(p.fen);
     const black = this.pos.turn === 1; this.side = black ? 'b' : 'w';
-    this.board.flip(black); this.board.movable = this.side; this.board.set(p.fen, { instant: true });
+    this.board.marks = []; this.board.flip(black); this.board.movable = this.side; this.board.set(p.fen, { instant: true });
     fill(this.msg, h('span.avatar.you', { class: 'side-' + this.side }), h('p', h('strong', black ? 'Black to play' : 'White to play'), h('br'), 'Find the best move.'));
   }
   answer(u) {
@@ -56,10 +56,10 @@ class Solver {
     this.say(this.failed ? 'That is the solution.' : 'Solved.', this.failed ? 'good' : 'best');
     if (!this.failed) this.done(true); if (this.solved) this.solved(!this.failed);
   }
-  hint() { if (!this.over) { this.board.setMarks([[this.p.line[this.i].slice(0, 2), 'ring']]); setTimeout(() => this.board.setMarks([]), 2000); if (!this.failed) { this.failed = true; this.done(false); } } }
+  hint() { if (!this.over && (this.pos.turn ? 'b' : 'w') === this.side) { this.board.setMarks([[this.p.line[this.i].slice(0, 2), 'ring']]); setTimeout(() => this.board.setMarks([]), 2000); if (!this.failed) { this.failed = true; this.done(false); } } }
   reveal() {
     if (this.over) return; if (!this.failed) { this.failed = true; this.done(false); }
-    const token = this.token; this.board.movable = null; this.board.set(this.pos.fen());
+    const token = this.token = {}; this.board.movable = null; this.board.set(this.pos.fen());   // drops a reply still on its way
     const next = () => { if (this.token !== token) return; if (this.i >= this.p.line.length) return this.finish(); const u = this.p.line[this.i]; this.step(u, this.pos.san(this.pos.parse(u))); setTimeout(next, 700); };
     next();
   }
@@ -71,7 +71,7 @@ function pagePuzzles(root, params, mode) {
   if (mode === 'rated') return puzzleSession(root, { title: 'Rated puzzles', rated: true, next: pickRated });
   if (mode === 'mine') return puzzleSession(root, { title: 'From your games', next: cycler(ownPuzzles()), empty: 'Review a few of your own games first. Clear mistakes become puzzles here.' });
   if (mode === 'theme' && THEMES[params.t]) return puzzleSession(root, { title: THEMES[params.t], next: cycler(PUZZLES.filter(p => p.t.includes(params.t))) });
-  if (mode === 'rush') return rush(root, params.m || '3');
+  if (mode === 'rush') return rush(root, ['3', '5', 'survival'].includes(params.m) ? params.m : '3');
   const p = Profile.get(), own = ownPuzzles().length, count = k => PUZZLES.filter(x => x.t.includes(k)).length;
   root.append(h('div.page',
     h('h1', 'Puzzles'),
@@ -111,14 +111,14 @@ function puzzleSession(root, o) {
 }
 function rush(root, kind) {
   const sorted = PUZZLES.slice().sort((a, b) => a.r - b.r), len = kind === 'survival' ? 0 : +kind * 60000;
-  let score, bad, t0, timer, used, playing = false;
+  let score, bad, t0, timer, used, playing = false, round = 0;
   const clock = h('p.bignum'), info = h('div.pad'), trail = h('div.trail'), acts = h('div.row.pad');
-  const s = new Solver({ onDone: ok => { if (!playing) return; ok ? score++ : bad++; trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') })); trail.scrollLeft = 1e6; draw(); if (bad >= 3) return end(); setTimeout(() => playing && next(), ok ? 260 : 700); } });
+  const s = new Solver({ onDone: ok => { if (!playing) return; ok ? score++ : bad++; trail.append(h('i' + (ok ? '.ok' : '.no'), { svg: icon(ok ? 'check' : 'cross') })); trail.scrollLeft = 1e6; draw(); if (bad >= 3) return end(); const now = round; setTimeout(() => playing && now === round && next(), ok ? 260 : 700); } });
   s.rush = true;
   const draw = () => fill(info, h('h1', kind === 'survival' ? 'Survival' : L(`${kind}-minute rush`, `Corsa di ${kind} minuti`)), clock, h('p', h('strong', score), L(' solved, ', ' risolti, '), plural(bad, 'mistake')));
   const show = () => { clock.textContent = len ? fmtClock(len - (performance.now() - t0)) : String(score); if (len && performance.now() - t0 > len) end(); };
   function next() { const at = clamp((score + bad) * sorted.length / 60, 0, sorted.length - 1), pool = sorted.filter((p, i) => !used.has(p.id) && Math.abs(i - at) < 14 + sorted.length / 40), p = sample(pool.length ? pool : sorted); used.add(p.id); s.load(p); show(); }
-  function start() { score = bad = 0; used = new Set(); playing = true; t0 = performance.now(); trail.textContent = ''; fill(acts, button('End now', end)); draw(); next(); timer = setInterval(show, 100); }
+  function start() { round++; score = bad = 0; used = new Set(); playing = true; t0 = performance.now(); trail.textContent = ''; fill(acts, button('End now', end)); draw(); next(); timer = setInterval(show, 100); }
   function end() {
     if (!playing) return; playing = false; clearInterval(timer); s.board.movable = null; s.token = null; Sound.play('end');
     const p = Profile.get(), best = p.rush[kind] || 0; if (score > best) Profile.update({ rush: { ...p.rush, [kind]: score } });
