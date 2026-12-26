@@ -1,0 +1,9 @@
+Stockfish.js 19.0.2, lite single-threaded build. Unmodified, re-encoded as text in stockfish.data.js.
+
+Stockfish.js (c) 2026 Chess.com, LLC. Based on Stockfish (c) T. Romstad, M. Costalba, J. Kiiski,
+G. Linscott and other contributors. Network by Chris Bao (sscg13).
+Licence: GNU General Public License v3, full text in Copying.txt.
+
+Source code: https://github.com/nmrugg/stockfish.js (tag v19.0.2)
+             https://github.com/official-stockfish/Stockfish
+Package:     https://registry.npmjs.org/stockfish/-/stockfish-19.0.2.tgz
