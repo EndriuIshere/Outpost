@@ -26,6 +26,11 @@ translated in `js/it.js`, keyed by the English wording; sentences with values in
     $JSC tools/test-core.js       # move generation against known counts, engine sanity
     $JSC tools/test-lessons.js    # every lesson answer is legal and good
 
+`tools/click-test.js` presses every button at random in a local copy and lists errors; how to start it is at the top of the file.
+
+**Publishing a change:** in `index.html`, change the `?v=` value everywhere, and upload `index.html` too. Browsers then fetch
+all the new files at once instead of mixing them with saved old ones.
+
 **More puzzles:** run `$JSC tools/gen-puzzles.js -- 600 >> tools/puzzles-raw.txt`, then `python3 tools/build-puzzles.py tools/puzzles-raw.txt`.
 Check the result with `$JSC tools/test-puzzles.js` and delete any puzzle it reports.
 

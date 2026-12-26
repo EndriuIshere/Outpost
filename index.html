@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Outpost Chess</title>
 <meta name="description" content="Play, review and study chess. Everything runs in your browser and everything is free.">
 <meta name="theme-color" content="#12302f">
@@ -11,7 +11,7 @@
   // Set the saved theme before first paint.
   try { var s = JSON.parse(localStorage.getItem('outpost.settings') || '{}'); if (s.theme && s.theme !== 'system') document.documentElement.dataset.theme = s.theme; document.documentElement.dataset.board = s.board || 'clay'; } catch (e) {}
 </script>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261226b">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -20,27 +20,27 @@
 <div id="toast" role="status"></div>
 <div id="live" class="sr" aria-live="polite"></div>
 <noscript>Outpost needs JavaScript to run the board and the engine.</noscript>
-<script defer src="js/core.js"></script>
-<script defer src="js/engine.js"></script>
-<script defer src="js/i18n.js"></script>
-<script defer src="js/openings.js"></script>
-<script defer src="js/puzzles.js"></script>
-<script defer src="js/lessons.js"></script>
-<script defer src="js/util.js"></script>
-<script defer src="js/pieces.js"></script>
-<script defer src="js/pool.js"></script>
-<script defer src="js/game.js"></script>
-<script defer src="js/board.js"></script>
-<script defer src="js/review.js"></script>
-<script defer src="js/widgets.js"></script>
-<script defer src="js/coach.js"></script>
-<script defer src="js/page-home.js"></script>
-<script defer src="js/page-play.js"></script>
-<script defer src="js/page-review.js"></script>
-<script defer src="js/page-puzzles.js"></script>
-<script defer src="js/page-learn.js"></script>
-<script defer src="js/page-library.js"></script>
-<script defer src="js/it.js"></script>
-<script defer src="js/app.js"></script>
+<script defer src="js/core.js?v=20261226b"></script>
+<script defer src="js/engine.js?v=20261226b"></script>
+<script defer src="js/i18n.js?v=20261226b"></script>
+<script defer src="js/openings.js?v=20261226b"></script>
+<script defer src="js/puzzles.js?v=20261226b"></script>
+<script defer src="js/lessons.js?v=20261226b"></script>
+<script defer src="js/util.js?v=20261226b"></script>
+<script defer src="js/pieces.js?v=20261226b"></script>
+<script defer src="js/pool.js?v=20261226b"></script>
+<script defer src="js/game.js?v=20261226b"></script>
+<script defer src="js/board.js?v=20261226b"></script>
+<script defer src="js/review.js?v=20261226b"></script>
+<script defer src="js/widgets.js?v=20261226b"></script>
+<script defer src="js/coach.js?v=20261226b"></script>
+<script defer src="js/page-home.js?v=20261226b"></script>
+<script defer src="js/page-play.js?v=20261226b"></script>
+<script defer src="js/page-review.js?v=20261226b"></script>
+<script defer src="js/page-puzzles.js?v=20261226b"></script>
+<script defer src="js/page-learn.js?v=20261226b"></script>
+<script defer src="js/page-library.js?v=20261226b"></script>
+<script defer src="js/it.js?v=20261226b"></script>
+<script defer src="js/app.js?v=20261226b"></script>
 </body>
 </html>
