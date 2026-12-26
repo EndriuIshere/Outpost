@@ -72,8 +72,14 @@ function pageReview(root, params, id) {
   // The main-line move that "Next" leads to, also from inside a side line.
   function stepOn() { let i = demo ? demo.i : -1, n = view; if (i < 0) { while (mainIndex(n) < 0) n = n.parent; i = mainIndex(n); } return nodes[i + 1]; }
   const forward = () => { const n = stepOn(); if (n) { Sound.forMove(n.san); show(n); } };
-  const controls = () => stepOn() ? [iconButton(auto ? 'pause' : 'run', auto ? L('Pause', 'Pausa') : L('Play the game with comments', 'Riproduci la partita con i commenti'), () => auto ? (halt(), guide.acts.replaceChildren(...controls())) : play()), button('Next', forward, 'primary')]
-    : [nodes.some((_, i) => bads(i)) ? button('Retry mistakes', () => setTab('retry'), 'primary') : button('Summary', () => setTab('summary'), 'primary')];
+  // The comment before this one: from a side line or a shown line, that is the move of the game it started from.
+  function stepBack() { if (demo) return nodes[demo.i]; let n = view; while (mainIndex(n) < 0) n = n.parent; return n === view ? nodes[mainIndex(n) - 1] : n; }
+  function back() { const n = stepBack(); if (n) show(n); }
+  function controls() {
+    const prev = iconButton('prev', L('Previous comment', 'Commento precedente'), back); prev.classList.add('back'); prev.disabled = !stepBack();
+    return stepOn() ? [iconButton(auto ? 'pause' : 'run', auto ? L('Pause', 'Pausa') : L('Play the game with comments', 'Riproduci la partita con i commenti'), () => auto ? (halt(), guide.acts.replaceChildren(...controls())) : play()), prev, button('Next', forward, 'primary')]
+      : [prev, nodes.some((_, i) => bads(i)) ? button('Retry mistakes', () => setTab('retry'), 'primary') : button('Summary', () => setTab('summary'), 'primary')];
+  }
   function halt() { if (auto) { clearTimeout(auto); auto = null; } }
   // Plays on by itself, waiting long enough to read each remark.
   function play() {
