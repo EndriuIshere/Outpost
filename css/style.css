@@ -14,7 +14,8 @@
 [data-board=walnut] { --light: #e8cfa6; --dark: #96694a } [data-board=ink] { --light: #d9dcdd; --dark: #7c868b }
 
 * { box-sizing: border-box; min-width: 0 }
-html, body { height: 100% }
+html, body { height: 100%; touch-action: pan-x pan-y }   /* scrolling only: no zoom from quick double taps */
+a, button, input, select, textarea, label, summary, p, h1, h2, h3, td, th { touch-action: pan-x pan-y }
 body { margin: 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); -webkit-font-smoothing: antialiased }
 h1, h2, h3, p { margin: 0 } h1 { font: 700 34px/1.05 var(--tight) } h2 { font: 700 22px/1.15 var(--tight) } h3 { font: 700 17px/1.25 var(--font) }
 a { color: var(--link) } .mute, small { color: var(--mute) } small { font-size: 13px; font-weight: 500 } .mute { font-size: 14px }
@@ -32,7 +33,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0 }
 .small, .row > .small, .btn.small { min-height: 36px; padding: 0 14px; font-size: 15px } .wide { width: 100%; min-height: 52px; font-size: 18px }
 button:disabled { opacity: .38; cursor: default }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center } .row.end { justify-content: flex-end } .head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between }
-input, select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--bg) } textarea { resize: vertical; font-size: 15px } .row > input { flex: 1 1 140px; width: auto }
+input, select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--bg) } textarea { resize: vertical } .row > input { flex: 1 1 140px; width: auto }
 .icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--mute) } .icon:hover:not(:disabled) { background: var(--raise); color: var(--ink) }
 .icon svg, #nav svg, .tick svg, .trail svg, .palette svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.900; stroke-linecap: round; stroke-linejoin: round }
 .seg { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 12px; background: light-dark(#dce8e3, #102b2a) }
