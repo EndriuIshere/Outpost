@@ -51,10 +51,10 @@ summary { cursor: pointer; font-weight: 600; min-height: 32px }
 #nav .logo { font: 700 25px/1 var(--tight); color: #fff; margin-bottom: 16px; gap: 9px; background: none } #nav .logo svg { width: 30px; height: 30px; fill: var(--signal); stroke: none } #nav .more { display: none }
 
 /* board */
-.board { position: relative; width: 100%; width: round(down, 100%, 8px); aspect-ratio: 1; border-radius: 6px; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; background: var(--light); contain: strict }
+.board { position: relative; width: 100%; width: round(down, 100%, 8px); aspect-ratio: 1; border-radius: 6px; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: pan-y; background: var(--light); contain: strict }
 .grid { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--dark); shape-rendering: crispEdges }
 .board > div, .arrows { position: absolute; inset: 0 } .arrows, .coords, .over, .squares { pointer-events: none } .mini { touch-action: auto; pointer-events: none }
-.piece { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; background-size: 96%; background-position: center; background-repeat: no-repeat; transition: transform var(--anim) cubic-bezier(.25, .8, .35, 1); cursor: grab }
+.piece { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; background-size: 96%; background-position: center; background-repeat: no-repeat; transition: transform var(--anim) cubic-bezier(.25, .8, .35, 1); cursor: grab; touch-action: none }
 .mini .coords { display: none }
 .instant .piece, .piece.drag { transition: none } .piece.drag { z-index: 5; cursor: grabbing; scale: 1.08 }
 .squares i { position: absolute; width: 12.5%; height: 12.5% } .squares .last { background: rgb(255 214 74 / .52) } .squares .sel { background: rgb(20 145 138 / .55) } .squares .pre { background: rgb(74 118 196 / .6) }
@@ -107,7 +107,7 @@ table { width: 100%; border-collapse: collapse; font-size: 15px } .tally th { te
 
 /* the bird that talks you through a review */
 .guide { padding: 16px 18px 0; flex: none } .bubble { position: relative; padding: 14px 16px; min-height: 170px; border-radius: 14px; background: light-dark(#fff, #f6f1e6); color: #0f2b2a; line-height: 1.42; font-size: 16px } .bubble h3 { display: flex; align-items: center; gap: 9px; font-size: 18px; line-height: 1.2; margin-bottom: 7px } .bubble h3 b { margin-left: auto; font-family: var(--tight) } .bubble h3 .ci { display: block; width: 26px; height: 26px } .bubble .link { color: #b23c17; padding: 0; white-space: nowrap }
-.perch { position: relative; display: flex; align-items: center; gap: 10px; padding-top: 14px; border-bottom: 4px solid var(--rule) } .perch::before { content: ""; position: absolute; top: -1px; left: 34px; border: solid transparent; border-width: 13px 12px 0 4px; border-top-color: light-dark(#fff, #f6f1e6) } .birdie { flex: none; width: 70px; border-radius: 10px } .birdie svg { display: block; width: 100%; overflow: visible; margin-bottom: -5px } .who { flex: 1; min-width: 0; font-weight: 600; color: var(--mute) } .acts { display: flex; align-items: center; gap: 6px }
+.perch { position: relative; display: flex; align-items: center; gap: 10px; padding-top: 14px; border-bottom: 4px solid var(--rule) } .perch::before { content: ""; position: absolute; top: -1px; left: 34px; border: solid transparent; border-width: 13px 12px 0 4px; border-top-color: light-dark(#fff, #f6f1e6) } .birdie { flex: none; width: 70px; border-radius: 10px } .birdie svg { display: block; width: 100%; overflow: visible; margin-bottom: -5px } .who { flex: 1; min-width: 0; font-weight: 600; color: var(--mute) } .acts { display: flex; align-items: center; gap: 6px } .acts .back { background: var(--raise); color: var(--ink) }
 .bh { transform-origin: 50px 52px; transition: transform .25s } .lid { opacity: 0 } [data-mood=sad] .bh { transform: rotate(13deg) translateY(3px) } [data-mood=sad] .lid { opacity: 1 }
 .flock.pickcoach { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px } .pickcoach [aria-pressed=true] { background: var(--signal); color: var(--signal-ink) }
 
@@ -147,7 +147,9 @@ dialog { border: 0; border-radius: 18px; padding: 24px; width: min(520px, calc(1
   .table { --size: min(100dvh - 2 * var(--strip) - 84px, 100vw - 68px - 320px - 3 * var(--gut)); grid-template-columns: max(280px, var(--size)) minmax(290px, 1fr) }
 }
 @media (max-width: 760px) {
-  body { display: block; padding-bottom: calc(64px + env(safe-area-inset-bottom)) } h1 { font-size: 30px }
+  /* The page must grow with its content: with a fixed height the space kept for the bar ends up mid-page and the last buttons stay under it. */
+  html, body { height: auto } body { display: block; min-height: 100dvh; padding-bottom: calc(78px + env(safe-area-inset-bottom)) } h1 { font-size: 30px }
+  #toast { bottom: calc(76px + env(safe-area-inset-bottom)) } #toast:not(.show) { transform: translate(-50%, 170px) }
   #nav { position: fixed; inset: auto 0 0; z-index: 30; height: auto; display: grid; grid-template-columns: repeat(5, 1fr); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); overflow: visible } #nav a, #nav button.more { display: flex; flex-direction: column; gap: 1px; min-height: 54px; justify-content: center; font-size: 13px; margin: 0 } #nav a span { position: static; clip-path: none } #nav .logo, #nav .extra { display: none } #nav.open .extra { display: flex; order: -1 }
   .table { display: block; padding: 0 0 16px; min-height: 0 } .stage { padding-inline: 0 } .strip { padding-inline: 12px } .has-bar .strip { padding-left: 12px } .has-bar .boardrow { grid-template-columns: 1fr; gap: 0 } .evalbar { height: 16px; order: 2; border-radius: 0 } .evalbar i { transform: none !important } .board { border-radius: 0; width: 100% }
   .side { height: auto; margin: 10px 12px; overflow: visible } .moves { max-height: 240px } .scrolly { max-height: 320px }
@@ -163,3 +165,5 @@ dialog { border: 0; border-radius: 18px; padding: 24px; width: min(520px, calc(1
   .tour { display: flex; flex-direction: column; align-items: stretch; gap: 0 } .tour .side, .tour .tabbody { display: contents } .tour .guide { order: -1; padding: 10px 12px 0 } .tour .tabs { order: 1; margin-top: 10px } .tour .tabbody > .pad { order: 2 } .tour .moves { order: 3 }
   .tour .bubble { height: 142px; min-height: 0; overflow-y: auto; font-size: 15px; padding: 11px 14px } .tour .perch { border: 0; padding-top: 9px } .tour .birdie { width: 54px } .tour .strip { --strip: 46px }
 }
+@media (min-width: 500px) and (max-width: 760px) { .stagehold { max-width: max(320px, 100dvh - 240px); margin-inline: auto } .tour .stagehold { width: 100%; max-width: max(320px, 100dvh - 400px) } }
+@media (max-width: 760px) { .side > .controls { order: -1; border-top: 0; border-bottom: 1px solid var(--rule) } .side > .controls + * { border-top: 0 } .side > .result { order: -2; border-radius: 16px 16px 0 0 } }
